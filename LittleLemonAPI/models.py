@@ -32,7 +32,7 @@ class Cart(models.Model):
         unique_together = ('menuitem','user') 
 
     def __str__(self):
-        return self.title
+        return f"{self.user.username} - {self.menuitem.title}"
 
 
 class Order(models.Model):

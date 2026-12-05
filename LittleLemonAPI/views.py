@@ -1,12 +1,13 @@
 from django.shortcuts import render
-from rest_framework import generics,status
+from rest_framework import generics,status,serializers
 from rest_framework.response import Response
 from django.contrib.auth.models import User, Group
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated
-from .models import MenuItem
-from .serializers import MenuItemSerializer, UserSerializer
+from .models import MenuItem,Cart
+from .serializers import MenuItemSerializer, UserSerializer, CartSerializer 
 from .permissions import IsManagerOrAdmin, IsManager
+from django.db import IntegrityError
 
 # Create your views here.
 class MenuItemsView(generics.ListCreateAPIView):  #ListAPIView retrieves multiple objects
@@ -168,3 +169,38 @@ class DeliveryCrewGroupView(APIView):
             {'message': f'{username} removed from Delivery Crew group'},
             status=status.HTTP_200_OK
         )
+
+
+class CartView(generics.ListCreateAPIView):
+
+    serializer_class = CartSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Cart.objects.filter(user=self.request.user)  
+
+    def perform_create(self, serializer):
+        menuitem = serializer.validated_data['menuitem']
+        quantity = serializer.validated_data['quantity']
+
+        unit_price = menuitem.price
+        total_price = unit_price * quantity
+
+        try:
+            serializer.save(
+                user=self.request.user,
+                unit_price=unit_price,
+                price=total_price
+            )
+        except IntegrityError:
+            raise serializers.ValidationError({
+                'message': 'Item already exists in your cart.'
+            })
+
+    def delete(self, request):
+        Cart.objects.filter(user=request.user).delete()
+
+        return Response(
+            {'message': 'Cart cleared successfully'},
+            status=status.HTTP_200_OK
+    )
