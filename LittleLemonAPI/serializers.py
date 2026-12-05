@@ -1,6 +1,6 @@
 from rest_framework import serializers
 from .models import Cart, Category, MenuItem ,Order, OrderItem
-
+from django.contrib.auth.models import User
 
 class CategorySerializer(serializers.ModelSerializer):
     class Meta:
@@ -29,3 +29,8 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = ['id','user','delivery_crew','status','total','date']
         read_only_fields = ['id', 'user', 'total', 'date']
+
+class UserSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = User
+        fields = ['id', 'username', 'email']
