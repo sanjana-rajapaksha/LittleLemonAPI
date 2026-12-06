@@ -25,12 +25,19 @@ class OrderItemSerializer(serializers.ModelSerializer):
         read_only_fields = ['id', 'unit_price', 'price']
 
 class OrderSerializer(serializers.ModelSerializer):
+    items = OrderItemSerializer(many=True, read_only=True)
+    
     class Meta:
         model = Order
-        fields = ['id','user','delivery_crew','status','total','date']
+        fields = ['id','user','delivery_crew','status','total','date', 'items']
         read_only_fields = ['id', 'user', 'total', 'date']
 
 class UserSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['id', 'username', 'email']
+
+class DeliveryCrewOrderSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Order
+        fields = ['status']

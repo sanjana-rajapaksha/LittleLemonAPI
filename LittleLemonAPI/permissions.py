@@ -29,3 +29,16 @@ class IsManagerOrAdmin(BasePermission):
                 or request.user.groups.filter(name='Manager').exists()
             )
         )
+
+class IsManagerOrDeliveryCrew(BasePermission):
+    def has_permission(self, request, view):
+        return (
+            request.user
+            and request.user.is_authenticated
+            and (
+                request.user.is_superuser
+                or request.user.groups.filter(
+                    name__in=['Manager', 'Delivery Crew']
+                ).exists()
+            )
+        )
