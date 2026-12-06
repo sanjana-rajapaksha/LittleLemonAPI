@@ -7,8 +7,8 @@ from rest_framework.permissions import IsAuthenticated
 
 from django.db import transaction
 from django.utils import timezone
-from .models import MenuItem,Cart, Order, OrderItem
-from .serializers import MenuItemSerializer, UserSerializer, CartSerializer ,OrderSerializer,DeliveryCrewOrderSerializer
+from .models import MenuItem,Cart, Order, OrderItem ,Category
+from .serializers import CategorySerializer, MenuItemSerializer, UserSerializer, CartSerializer ,OrderSerializer,DeliveryCrewOrderSerializer
 from .permissions import IsManagerOrAdmin, IsManager, IsDeliveryCrew, IsManagerOrDeliveryCrew
 from django.db import IntegrityError
 from django.db import transaction
@@ -321,4 +321,18 @@ class SingleOrderView(generics.RetrieveUpdateDestroyAPIView):
             ):
             return DeliveryCrewOrderSerializer
 
-        return OrderSerializer         
+        return OrderSerializer  
+
+
+class CategoriesView(generics.ListCreateAPIView):
+    queryset = Category.objects.all()
+    serializer_class = CategorySerializer
+
+    def get_permissions(self):
+
+        if self.request.method == 'POST':
+            permission_classes = [IsManagerOrAdmin]
+        else:
+            permission_classes = [IsAuthenticated]
+
+        return [permission() for permission in permission_classes]       
