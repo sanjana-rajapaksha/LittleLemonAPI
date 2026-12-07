@@ -18,6 +18,10 @@ class MenuItemsView(generics.ListCreateAPIView):  #ListAPIView retrieves multipl
     queryset = MenuItem.objects.all()             #ListCreateAPIView allows both GET and POST requests
     serializer_class = MenuItemSerializer
 
+    filterset_fields = ['category']
+    search_fields = ['title']
+    ordering_fields = ['price']
+
     def get_permissions(self):
         if self.request.method == 'POST':
             permission_classes = [IsManagerOrAdmin]
