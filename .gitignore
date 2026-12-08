@@ -8,13 +8,18 @@ __pycache__/
 media/
 staticfiles/
 
-# Virtual environments
+# Python virtual environments
 venv/
 .venv/
 env/
 
 # Environment variables and secrets
 .env
+.env.*
+
+# Node.js
+node_modules/
+dist/
 
 # IDE
 .idea/

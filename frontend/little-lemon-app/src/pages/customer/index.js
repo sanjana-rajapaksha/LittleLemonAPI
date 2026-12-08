@@ -1,0 +1,8 @@
+export { CustomerHomePage } from './CustomerHomePage'
+export { CustomerMenuPage } from './CustomerMenuPage'
+export { FoodItemDetailsPage } from './FoodItemDetailsPage'
+export { ShoppingCartPage } from './ShoppingCartPage'
+export { CheckoutPage } from './CheckoutPage'
+export { OrderConfirmationPage } from './OrderConfirmationPage'
+export { OrderHistoryPage } from './OrderHistoryPage'
+export { OrderDetailsPage } from './OrderDetailsPage'

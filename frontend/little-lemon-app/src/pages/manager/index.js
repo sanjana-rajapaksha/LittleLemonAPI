@@ -1,0 +1,7 @@
+export { ManagerDashboardPage } from './ManagerDashboardPage'
+export { ManagerMenuPage } from './ManagerMenuPage'
+export { ManagerAddMenuItemPage } from './ManagerAddMenuItemPage'
+export { ManagerEditMenuItemPage } from './ManagerEditMenuItemPage'
+export { ManagerOrdersPage } from './ManagerOrdersPage'
+export { ManagerAssignCrewPage } from './ManagerAssignCrewPage'
+export { ManagerUsersPage } from './ManagerUsersPage'
