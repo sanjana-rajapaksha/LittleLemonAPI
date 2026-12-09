@@ -3,7 +3,7 @@ from rest_framework import generics,status,serializers
 from rest_framework.response import Response
 from django.contrib.auth.models import User, Group
 from rest_framework.views import APIView
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, AllowAny
 
 from django.db import transaction
 from django.utils import timezone
@@ -26,7 +26,8 @@ class MenuItemsView(generics.ListCreateAPIView):  #ListAPIView retrieves multipl
         if self.request.method == 'POST':
             permission_classes = [IsManagerOrAdmin]
         else:
-            permission_classes = [IsAuthenticated]
+            #permission_classes = [IsAuthenticated]
+            permission_classes = [AllowAny]
 
         return [permission() for permission in permission_classes]
 
@@ -36,7 +37,8 @@ class SingleMenuItemView(generics.RetrieveUpdateDestroyAPIView):  #RetrieveAPIVi
 
     def get_permissions(self):
         if self.request.method == 'GET':
-            permission_classes = [IsAuthenticated]
+            #permission_classes = [IsAuthenticated]
+            permission_classes = [AllowAny]
         else:
             permission_classes = [IsManagerOrAdmin]
 
@@ -337,6 +339,7 @@ class CategoriesView(generics.ListCreateAPIView):
         if self.request.method == 'POST':
             permission_classes = [IsManagerOrAdmin]
         else:
-            permission_classes = [IsAuthenticated]
+            #permission_classes = [IsAuthenticated]
+            permission_classes = [AllowAny]
 
         return [permission() for permission in permission_classes]       
