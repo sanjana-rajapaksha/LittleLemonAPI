@@ -11,14 +11,28 @@ class Category(models.Model):
         return self.title
 
 
+
 class MenuItem(models.Model):
-    title = models.CharField(max_length=255,db_index=True)
-    price = models.DecimalField(max_digits=6,decimal_places=2,db_index=True)
-    featured = models.BooleanField(db_index=True)
-    category = models.ForeignKey(Category,on_delete=models.PROTECT)
+    title = models.CharField(max_length=255, db_index=True)
+    price = models.DecimalField(max_digits=6, decimal_places=2, db_index=True)
+    featured = models.BooleanField(default=False, db_index=True)
+    category = models.ForeignKey(Category, on_delete=models.PROTECT)
+
+    short_description = models.CharField(max_length=255, blank=True)
+    description = models.TextField(blank=True)
+    dietary_tag = models.CharField(max_length=50, blank=True)
+    available = models.BooleanField(default=True, db_index=True)
+    prep_time = models.PositiveIntegerField(null=True, blank=True)
+    image = models.ImageField(upload_to='menu/', blank=True)
+
+    slug = models.SlugField(max_length=255, unique=True)
+    image_alt = models.CharField(max_length=255, blank=True)
+    portion = models.CharField(max_length=100, blank=True)
+    calories = models.PositiveIntegerField(null=True, blank=True)
 
     def __str__(self):
         return self.title
+
 
 
 class Cart(models.Model):

@@ -10,7 +10,7 @@ import {
   SelectField,
 } from '../../components/ui'
 import { roundCurrency, useCart } from '../../context'
-import { MENU_CATEGORIES, MENU_ITEMS } from '../../data'
+import { getCategories, getMenuItems, mapMenuItem } from '../../services'
 
 const SORT_OPTIONS = [
   { value: 'featured', label: 'Sort: Featured' },
@@ -19,7 +19,7 @@ const SORT_OPTIONS = [
   { value: 'prep-asc', label: 'Prep Time: Fastest' },
 ]
 
-const SECTION_ORDER = ['Starters & Salads', 'Mains & Desserts']
+// const SECTION_ORDER = ['Starters & Salads', 'Mains & Desserts']
 
 /**
  * Customer Menu page featuring category pills, search, sorting, inline dietary filtering,
@@ -27,6 +27,10 @@ const SECTION_ORDER = ['Starters & Salads', 'Mains & Desserts']
  */
 export function CustomerMenuPage() {
   const { items, subtotal, deliveryFee, addItem } = useCart()
+  const [categories, setCategories] = useState([])
+  const [menuItems, setMenuItems] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(null)
 
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [searchQuery, setSearchQuery] = useState('')
@@ -44,29 +48,63 @@ export function CustomerMenuPage() {
     }
   }, [])
 
-  const categoryOptions = useMemo(
-    () =>
-      MENU_CATEGORIES.map((category) => ({
-        value: category.slug,
-        label: category.title,
-      })),
-    []
-  )
+  // Fetch categories and menu items from Django API
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchMenuData = async () => {
+      setIsLoading(true)
+      setError(null)
+      try {
+        const [categoriesData, menuData] = await Promise.all([
+          getCategories(),
+          getMenuItems(),
+        ])
+        if (!isMounted) return
+        setCategories(categoriesData)
+        setMenuItems(menuData.map(mapMenuItem))
+      } catch (err) {
+        if (!isMounted) return
+        console.error('Error fetching menu data:', err)
+        setError('Unable to load the menu right now. Please try again.')
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    fetchMenuData()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+const categoryOptions = useMemo(
+  () => [
+    { value: 'all', label: 'All Dishes' },
+    ...categories.map((category) => ({
+      value: category.slug,
+      label: category.title,
+    })),
+  ],
+  [categories]
+)
 
   const dietaryOptions = useMemo(() => {
     const tags = Array.from(
-      new Set(MENU_ITEMS.map((item) => item.dietaryTag).filter(Boolean))
+      new Set(menuItems.map((item) => item.dietaryTag).filter(Boolean))
     )
     return [
       { value: 'all', label: 'All Dietary' },
       ...tags.map((tag) => ({ value: tag, label: tag })),
     ]
-  }, [])
+  }, [menuItems])
 
   const filteredAndSortedItems = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
 
-    const filtered = MENU_ITEMS.filter((item) => {
+    const filtered = menuItems.filter((item) => {
       if (!item.available) return false
 
       if (selectedCategory !== 'all' && item.category.slug !== selectedCategory) {
@@ -100,34 +138,31 @@ export function CustomerMenuPage() {
     } else if (sortBy === 'price-desc') {
       sorted.sort((a, b) => b.price - a.price)
     } else if (sortBy === 'prep-asc') {
-      sorted.sort((a, b) => a.prepTime - b.prepTime)
+      sorted.sort((a, b) => (a.prepTime ?? Infinity) - (b.prepTime ?? Infinity))
     }
 
     return sorted
-  }, [selectedCategory, selectedDietary, searchQuery, sortBy])
+  }, [menuItems, selectedCategory, selectedDietary, searchQuery, sortBy])
 
   const groupedSections = useMemo(() => {
     if (filteredAndSortedItems.length === 0) return []
 
-    if (selectedCategory !== 'all') {
-      const activeCategory = MENU_CATEGORIES.find(
-        (category) => category.slug === selectedCategory
-      )
-      return [
-        {
-          title: activeCategory ? activeCategory.title : 'Dishes',
-          dishes: filteredAndSortedItems,
-        },
-      ]
-    }
+    const activeCategories =
+      selectedCategory === 'all'
+        ? categories
+        : categories.filter(
+            (category) => category.slug === selectedCategory
+          )
 
-    return SECTION_ORDER.map((sectionTitle) => ({
-      title: sectionTitle,
-      dishes: filteredAndSortedItems.filter(
-        (item) => item.menuSection === sectionTitle
-      ),
-    })).filter((group) => group.dishes.length > 0)
-  }, [filteredAndSortedItems, selectedCategory])
+    return activeCategories
+      .map((category) => ({
+        title: category.title,
+        dishes: filteredAndSortedItems.filter(
+          (item) => item.category.slug === category.slug
+        ),
+      }))
+      .filter((group) => group.dishes.length > 0)
+  }, [filteredAndSortedItems, selectedCategory, categories])
 
   const handleQuickAdd = (dish) => {
     addItem(dish, 1, { addons: [], note: '' })
@@ -251,7 +286,34 @@ export function CustomerMenuPage() {
       {/* Menu Grid + Sticky Live Order Panel */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <div className="lg:col-span-8 flex flex-col gap-8">
-          {groupedSections.length === 0 ? (
+          {isLoading ? (
+            <Card padding="lg" className="flex flex-col items-start gap-2">
+              <h2 className="font-headline text-headline-md text-on-surface">
+                Loading menu…
+              </h2>
+              <p className="font-body text-body-md text-on-surface-variant">
+                Fetching our latest Mediterranean dishes from the kitchen.
+              </p>
+            </Card>
+          ) : error ? (
+            <Card padding="lg" className="flex flex-col items-start gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="font-headline text-headline-md text-on-surface">
+                  Could not load menu
+                </h2>
+                <p className="font-body text-body-md text-on-surface-variant">
+                  {error}
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                size="md"
+                onClick={() => window.location.reload()}
+              >
+                Retry
+              </Button>
+            </Card>
+          ) : groupedSections.length === 0 ? (
             <Card padding="lg" className="flex flex-col items-start gap-4">
               <div className="flex flex-col gap-1">
                 <h2 className="font-headline text-headline-md text-on-surface">

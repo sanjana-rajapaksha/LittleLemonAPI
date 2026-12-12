@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { DishCard } from '../../components/domain'
-import { Button, SectionHeader } from '../../components/ui'
+import { Button, Card, SectionHeader } from '../../components/ui'
 import { useCart } from '../../context'
-import { EDITORIAL_CONTENT, MENU_ITEMS } from '../../data'
+import { EDITORIAL_CONTENT } from '../../data'
+import { getMenuItems, mapMenuItem } from '../../services'
 
 /**
  * Customer landing page featuring the editorial hero, Kitchen & Philosophy notes,
@@ -10,10 +11,44 @@ import { EDITORIAL_CONTENT, MENU_ITEMS } from '../../data'
  */
 export function CustomerHomePage() {
   const { addItem } = useCart()
+  const [menuItems, setMenuItems] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [recentlyAddedId, setRecentlyAddedId] = useState(null)
   const resetTimerRef = useRef(null)
 
-  const featuredDishes = MENU_ITEMS.filter((item) => item.featured).slice(0, 3)
+  useEffect(() => {
+    let isMounted = true
+
+    const fetchFeaturedDishes = async () => {
+      setIsLoading(true)
+      setError(null)
+      try {
+        const data = await getMenuItems()
+        if (!isMounted) return
+        setMenuItems(data.map(mapMenuItem))
+      } catch (err) {
+        if (!isMounted) return
+        console.error('Error fetching featured dishes:', err)
+        setError('Unable to load featured specials right now.')
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    fetchFeaturedDishes()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  const featuredDishes = useMemo(() => {
+    const availableItems = menuItems.filter((item) => item.available)
+    const featured = availableItems.filter((item) => item.featured)
+    return (featured.length > 0 ? featured : availableItems).slice(0, 3)
+  }, [menuItems])
 
   useEffect(() => {
     return () => {
@@ -128,25 +163,61 @@ export function CustomerHomePage() {
           }
         />
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
-          {featuredDishes.map((dish) => (
-            <DishCard
-              key={dish.id}
-              variant="featured"
-              title={dish.title}
-              price={dish.price}
-              description={dish.description}
-              image={dish.image}
-              imageAlt={dish.imageAlt}
-              meta={`${dish.dietaryTag} · ${dish.prepTime}m`}
-              to={`/menu/${dish.id}`}
-              actionLabel={
-                recentlyAddedId === dish.id ? 'Added to Cart' : 'Add to Cart'
-              }
-              onAddToCart={() => handleAddToCart(dish)}
-            />
-          ))}
-        </div>
+        {isLoading ? (
+          <Card padding="lg" className="flex flex-col items-start gap-2">
+            <h3 className="font-headline text-headline-md text-on-surface">
+              Loading specials…
+            </h3>
+            <p className="font-body text-body-md text-on-surface-variant">
+              Fetching this week&apos;s featured Mediterranean dishes.
+            </p>
+          </Card>
+        ) : error ? (
+          <Card padding="lg" className="flex flex-col items-start gap-4">
+            <p className="font-body text-body-md text-on-surface-variant">
+              {error}
+            </p>
+            <Button to="/menu" variant="secondary" size="md">
+              <span>Browse Full Menu</span>
+            </Button>
+          </Card>
+        ) : featuredDishes.length === 0 ? (
+          <Card padding="lg" className="flex flex-col items-start gap-4">
+            <p className="font-body text-body-md text-on-surface-variant">
+              No specials are currently featured. Explore our full menu for today&apos;s dishes.
+            </p>
+            <Button to="/menu" variant="secondary" size="md">
+              <span>Browse Full Menu</span>
+            </Button>
+          </Card>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+            {featuredDishes.map((dish) => {
+              const metaParts = [
+                dish.dietaryTag || dish.category?.title,
+                dish.prepTime ? `${dish.prepTime}m` : null,
+              ].filter(Boolean)
+
+              return (
+                <DishCard
+                  key={dish.id}
+                  variant="featured"
+                  title={dish.title}
+                  price={dish.price}
+                  description={dish.description || dish.shortDescription}
+                  image={dish.image}
+                  imageAlt={dish.imageAlt}
+                  meta={metaParts.join(' · ')}
+                  to={`/menu/${dish.id}`}
+                  actionLabel={
+                    recentlyAddedId === dish.id ? 'Added to Cart' : 'Add to Cart'
+                  }
+                  onAddToCart={() => handleAddToCart(dish)}
+                />
+              )
+            })}
+          </div>
+        )}
       </section>
 
       {/* Our Story Section */}

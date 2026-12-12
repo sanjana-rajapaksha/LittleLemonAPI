@@ -74,11 +74,20 @@ export function DishCard({
           </div>
         </div>
         {wrapWithLink(
-          <img
-            src={image}
-            alt={altText}
-            className="w-28 h-28 rounded-sm object-cover shrink-0"
-          />
+          image ? (
+            <img
+              src={image}
+              alt={altText}
+              className="w-28 h-28 rounded-sm object-cover shrink-0 bg-surface-container"
+            />
+          ) : (
+            <div
+              className="w-28 h-28 rounded-sm bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0"
+              aria-hidden="true"
+            >
+              <Icon name="restaurant_menu" className="text-headline-md" />
+            </div>
+          )
         )}
       </article>
     )
@@ -92,7 +101,20 @@ export function DishCard({
     >
       <div>
         {wrapWithLink(
-          <img src={image} alt={altText} className="w-full h-52 object-cover" />
+          image ? (
+            <img
+              src={image}
+              alt={altText}
+              className="w-full h-52 object-cover bg-surface-container"
+            />
+          ) : (
+            <div
+              className="w-full h-52 bg-surface-container flex items-center justify-center text-on-surface-variant"
+              aria-hidden="true"
+            >
+              <Icon name="restaurant_menu" className="text-display-md" />
+            </div>
+          )
         )}
         <div className="p-6 flex flex-col gap-2.5">
           <header className="flex items-baseline justify-between gap-3">

@@ -1,12 +1,6 @@
 import {
   heroMediterraneanTable,
   storyChefPlating,
-  greekSalad,
-  heirloomBruschetta,
-  mezzePlatter,
-  grilledBranzino,
-  lambSouvlaki,
-  lemonOliveOilCake,
 } from '../assets/images'
 
 export const EDITORIAL_CONTENT = {
@@ -14,8 +8,8 @@ export const EDITORIAL_CONTENT = {
   kitchenTag: 'Mediterranean Kitchen & Table',
   heroImage: heroMediterraneanTable,
   heroImageAlt: 'Sunlit Mediterranean dining table with olive oil, mezze, and warm pita',
-  heroInsetImage: grilledBranzino,
-  heroInsetImageAlt: 'Seasonal Grilled Branzino',
+  heroInsetImage: storyChefPlating,
+  heroInsetImageAlt: 'Chef plating a seasonal Mediterranean dish',
   storyImage: storyChefPlating,
   storyImageAlt: 'Chef plating a fresh Mediterranean dish with lemon zest',
   storyStats: [
@@ -49,7 +43,7 @@ export const MENU_ITEMS = [
       'Crisp romaine, peppers, Kalamata olives, and barrel-aged feta.',
     description:
       'Crisp romaine, sweet peppers, Kalamata olives, and aged barrel feta with rosemary garlic croutons.',
-    image: greekSalad,
+    image: '',
     imageAlt: 'Greek Salad with feta and Kalamata olives',
     featured: true,
     available: true,
@@ -74,7 +68,7 @@ export const MENU_ITEMS = [
       'Grilled sourdough with marinated tomatoes, garlic, and sweet basil.',
     description:
       'Charred country sourdough rubbed with roasted garlic, marinated heirloom tomatoes, and sweet basil.',
-    image: heirloomBruschetta,
+    image: '',
     imageAlt: 'Artisan Bruschetta on grilled sourdough',
     featured: true,
     available: true,
@@ -99,7 +93,7 @@ export const MENU_ITEMS = [
       'Whipped tahini hummus, baba ganoush, olives, and warm pita.',
     description:
       'Whipped tahini hummus, smoky roasted eggplant baba ganoush, pickled Aegean vegetables, Kalamata olives, and wood-fired pita.',
-    image: mezzePlatter,
+    image: '',
     imageAlt: 'Mezze Platter',
     featured: false,
     available: true,
@@ -124,7 +118,7 @@ export const MENU_ITEMS = [
       'Whole-roasted sea bass with capers, Meyer lemon, and potatoes.',
     description:
       'Wild-caught Mediterranean sea bass butterflied and wood-grilled over olive wood, finished with Sicilian capers, charred Meyer lemon, fresh rosemary, and roasted fingerling potatoes.',
-    image: grilledBranzino,
+    image: '',
     imageAlt: 'Grilled Mediterranean Branzino with charred lemon and capers',
     featured: true,
     available: true,
@@ -149,7 +143,7 @@ export const MENU_ITEMS = [
       'Char-grilled lamb skewers with cucumber tzatziki and warm pita.',
     description:
       'Oregano-marinated pasture-raised lamb skewers grilled over charcoal, served with cool cucumber dill tzatziki, charred red onion, and warm flatbread.',
-    image: lambSouvlaki,
+    image: '',
     imageAlt: 'Lamb Souvlaki',
     featured: false,
     available: true,
@@ -174,7 +168,7 @@ export const MENU_ITEMS = [
       'Amalfi lemon zest, candied citrus peel, and whipped mascarpone.',
     description:
       'Tender extra-virgin olive oil sponge baked with Amalfi lemon zest, candied citrus peel, and lightly sweetened whipped mascarpone.',
-    image: lemonOliveOilCake,
+    image: '',
     imageAlt: 'Lemon Olive Oil Cake',
     featured: false,
     available: true,

@@ -93,11 +93,20 @@ export function ShoppingCartPage() {
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <Link to={`/menu/${item.menuItemId}`} className="shrink-0">
-                      <img
-                        src={item.image}
-                        alt={item.title}
-                        className="w-20 h-20 rounded object-cover"
-                      />
+                      {item.image ? (
+                        <img
+                          src={item.image}
+                          alt={item.title}
+                          className="w-20 h-20 rounded object-cover bg-surface-container"
+                        />
+                      ) : (
+                        <div
+                          className="w-20 h-20 rounded bg-surface-container flex items-center justify-center text-on-surface-variant"
+                          aria-hidden="true"
+                        >
+                          <Icon name="restaurant_menu" className="text-headline-sm" />
+                        </div>
+                      )}
                     </Link>
 
                     <div className="flex flex-col gap-1 min-w-0">

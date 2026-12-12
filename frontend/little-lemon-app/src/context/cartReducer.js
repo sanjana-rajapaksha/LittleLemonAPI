@@ -1,5 +1,3 @@
-import { greekSalad, lemonOliveOilCake } from '../assets/images'
-
 export const DELIVERY_FEE = 3.5
 export const TAX_RATE = 0.09
 
@@ -22,7 +20,7 @@ export const DEFAULT_CART_ITEMS = [
     basePrice: 12.99,
     price: 12.99,
     quantity: 2,
-    image: greekSalad,
+    image: '',
     note: 'Extra dressing on the side',
     addons: [],
   },
@@ -33,7 +31,7 @@ export const DEFAULT_CART_ITEMS = [
     basePrice: 8.5,
     price: 8.5,
     quantity: 1,
-    image: lemonOliveOilCake,
+    image: '',
     note: 'With whipped mascarpone',
     addons: [],
   },
@@ -104,7 +102,11 @@ export function cartReducer(state, action) {
       if (existingIndex !== -1) {
         const updatedItems = state.items.map((item, idx) =>
           idx === existingIndex
-            ? { ...item, quantity: item.quantity + normalizedQuantity }
+            ? {
+                ...item,
+                quantity: item.quantity + normalizedQuantity,
+                image: image || item.image || '',
+              }
             : item
         )
         return { ...state, items: updatedItems }
@@ -117,7 +119,7 @@ export function cartReducer(state, action) {
         basePrice: resolvedBasePrice,
         price: unitPrice,
         quantity: normalizedQuantity,
-        image,
+        image: image || '',
         note: String(note || '').trim(),
         addons,
       }
