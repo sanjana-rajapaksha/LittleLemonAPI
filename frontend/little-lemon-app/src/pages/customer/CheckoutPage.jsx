@@ -1,25 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { OrderSummaryPanel } from '../../components/domain'
 import { Badge, Button, Card, Icon, InputField } from '../../components/ui'
-import { roundCurrency, useCart, useOrders } from '../../context'
-import { DEMO_PROFILES } from '../../data'
+import { roundCurrency, useAuth, useCart, useOrders } from '../../context'
+import { getCustomerProfile, hasSavedDeliveryAddress } from '../../services'
 
-const INITIAL_DELIVERY = {
-  fullName: DEMO_PROFILES.customer.name,
-  phone: DEMO_PROFILES.customer.phone,
-  streetAddress: DEMO_PROFILES.customer.address,
-  deliveryInstructions: DEMO_PROFILES.customer.deliveryInstructions,
-}
+const PHONE_PATTERN = /^[+\d\s().-]+$/
+const POSTAL_PATTERN = /^[A-Za-z0-9\s-]{3,20}$/
 
 /**
- * Customer Checkout page (Phase 4.2.5 UI-First Demo Workflow).
- * Displays current cart summary, demonstration delivery fields with validation,
- * and an explicit notice that delivery & payment APIs are not connected yet.
+ * Customer Checkout page connected to Django CustomerProfile, Cart, and Order APIs.
+ * Auto-populates saved customer details, supports choosing between the saved default
+ * address or a one-time delivery address without modifying the saved profile,
+ * and stores an immutable delivery snapshot on the created Django order.
  */
 export function CheckoutPage() {
   const navigate = useNavigate()
-  const { addDemoOrder } = useOrders()
+  const { user } = useAuth()
+  const { placeOrder } = useOrders()
   const {
     items,
     itemCount,
@@ -27,22 +25,86 @@ export function CheckoutPage() {
     deliveryFee,
     estimatedTax,
     total,
+    isLoading: isCartLoading,
+    refreshCart,
     clearCart,
   } = useCart()
 
-  const [delivery, setDelivery] = useState(INITIAL_DELIVERY)
+  const [savedProfile, setSavedProfile] = useState(null)
+  const [isProfileLoading, setIsProfileLoading] = useState(true)
+  const [addressMode, setAddressMode] = useState('custom') // 'saved' | 'custom'
+
+  const [contact, setContact] = useState(() => ({
+    fullName: user?.displayName || user?.username || '',
+    email: user?.email || '',
+    phone: '',
+    deliveryInstructions: '',
+  }))
+
+  const [customAddress, setCustomAddress] = useState({
+    addressLine1: '',
+    addressLine2: '',
+    city: '',
+    postalCode: '',
+  })
+
   const [errors, setErrors] = useState({})
   const [formError, setFormError] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
-  const submitTimerRef = useRef(null)
+  const submittingRef = useRef(false)
 
   useEffect(() => {
-    return () => {
-      if (submitTimerRef.current) {
-        clearTimeout(submitTimerRef.current)
+    refreshCart()
+  }, [refreshCart])
+
+  useEffect(() => {
+    let isMounted = true
+
+    const loadProfile = async () => {
+      setIsProfileLoading(true)
+      try {
+        const profile = await getCustomerProfile()
+        if (!isMounted) return
+
+        setSavedProfile(profile)
+
+        const profileFullName =
+          [profile.firstName, profile.lastName].filter(Boolean).join(' ') ||
+          user?.displayName ||
+          user?.username ||
+          ''
+
+        setContact((prev) => ({
+          ...prev,
+          fullName: prev.fullName || profileFullName,
+          email: profile.email || user?.email || prev.email,
+          phone: prev.phone || profile.phoneNumber || '',
+        }))
+
+        if (hasSavedDeliveryAddress(profile)) {
+          setAddressMode('saved')
+        } else {
+          setAddressMode('custom')
+        }
+      } catch (err) {
+        if (!isMounted) return
+        console.error('Error loading profile for checkout:', err)
+        setAddressMode('custom')
+      } finally {
+        if (isMounted) {
+          setIsProfileLoading(false)
+        }
       }
     }
-  }, [])
+
+    loadProfile()
+    return () => {
+      isMounted = false
+    }
+  }, [user?.displayName, user?.email, user?.username])
+
+  const hasSavedAddress = hasSavedDeliveryAddress(savedProfile)
+  const usingSavedAddress = hasSavedAddress && addressMode === 'saved'
 
   const summaryItems = useMemo(
     () =>
@@ -69,15 +131,13 @@ export function CheckoutPage() {
         label: `Subtotal (${itemCount} ${itemCount === 1 ? 'item' : 'items'})`,
         value: subtotal,
       },
-      { label: 'Delivery Fee', value: deliveryFee },
+      { label: 'Delivery Fee (Est.)', value: deliveryFee },
       { label: 'Estimated Tax', value: estimatedTax },
     ],
     [itemCount, subtotal, deliveryFee, estimatedTax]
   )
 
-  const handleFieldChange = (field) => (event) => {
-    const value = event.target.value
-    setDelivery((prev) => ({ ...prev, [field]: value }))
+  const clearFieldError = (field) => {
     if (errors[field]) {
       setErrors((prev) => {
         const next = { ...prev }
@@ -90,85 +150,167 @@ export function CheckoutPage() {
     }
   }
 
+  const handleContactChange = (field) => (event) => {
+    const value = event.target.value
+    setContact((prev) => ({ ...prev, [field]: value }))
+    clearFieldError(field)
+  }
+
+  const handleCustomAddressChange = (field) => (event) => {
+    const value = event.target.value
+    setCustomAddress((prev) => ({ ...prev, [field]: value }))
+    clearFieldError(field)
+  }
+
+  const handleAddressModeChange = (mode) => {
+    setAddressMode(mode)
+    setErrors((prev) => {
+      const next = { ...prev }
+      delete next.addressLine1
+      delete next.addressLine2
+      delete next.city
+      delete next.postalCode
+      return next
+    })
+    if (formError) {
+      setFormError('')
+    }
+  }
+
+  const getActiveAddress = () => {
+    if (usingSavedAddress && savedProfile) {
+      return {
+        addressLine1: savedProfile.addressLine1.trim(),
+        addressLine2: savedProfile.addressLine2.trim(),
+        city: savedProfile.city.trim(),
+        postalCode: savedProfile.postalCode.trim(),
+      }
+    }
+    return {
+      addressLine1: customAddress.addressLine1.trim(),
+      addressLine2: customAddress.addressLine2.trim(),
+      city: customAddress.city.trim(),
+      postalCode: customAddress.postalCode.trim(),
+    }
+  }
+
   const validate = () => {
     const nextErrors = {}
+    const phone = contact.phone.trim()
+    const activeAddress = getActiveAddress()
 
-    if (!delivery.fullName.trim()) {
+    if (!contact.fullName.trim()) {
       nextErrors.fullName = 'Please enter a full name.'
     }
 
-    const digits = delivery.phone.replace(/\D/g, '')
-    if (!delivery.phone.trim()) {
+    const digits = phone.replace(/\D/g, '')
+    if (!phone) {
       nextErrors.phone = 'Please enter a phone number.'
-    } else if (digits.length < 7) {
-      nextErrors.phone = 'Please enter a valid phone number.'
+    } else if (!PHONE_PATTERN.test(phone) || digits.length < 7 || digits.length > 15) {
+      nextErrors.phone = 'Please enter a valid phone number (7–15 digits).'
     }
 
-    if (!delivery.streetAddress.trim()) {
-      nextErrors.streetAddress = 'Please enter a street address.'
+    if (!activeAddress.addressLine1) {
+      nextErrors.addressLine1 = 'Please enter a delivery street address.'
+    } else if (activeAddress.addressLine1.length < 3) {
+      nextErrors.addressLine1 = 'Street address must be at least 3 characters.'
+    }
+
+    if (!usingSavedAddress) {
+      if (!activeAddress.city) {
+        nextErrors.city = 'Please enter a city.'
+      }
+      if (activeAddress.postalCode && !POSTAL_PATTERN.test(activeAddress.postalCode)) {
+        nextErrors.postalCode = 'Please enter a valid postal code.'
+      }
     }
 
     return nextErrors
   }
 
-  const handlePlaceOrder = (event) => {
+  const handlePlaceOrder = async (event) => {
     event.preventDefault()
 
-    if (items.length === 0 || isSubmitting) {
+    if (items.length === 0 || isSubmitting || submittingRef.current) {
       return
     }
 
     const validationErrors = validate()
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
-      setFormError('Please fix the highlighted delivery fields before placing your demo order.')
+      setFormError(
+        'Please fix the highlighted delivery fields before placing your order.'
+      )
       return
     }
 
     setErrors({})
     setFormError('')
     setIsSubmitting(true)
+    submittingRef.current = true
 
-    const orderSnapshot = {
-      id: `DEMO-${Math.floor(1000 + Math.random() * 9000)}`,
-      isDemo: true,
-      date: new Date().toLocaleDateString('en-US', {
-        month: 'short',
-        day: 'numeric',
-        year: 'numeric',
-      }),
-      itemCount,
-      subtotal,
-      deliveryFee,
-      estimatedTax,
-      total,
-      items: items.map((item) => ({
-        id: item.cartItemId,
-        menuItemId: item.menuItemId,
-        title: item.title,
-        quantity: item.quantity,
-        unitPrice: item.price,
-        lineTotal: roundCurrency(item.price * item.quantity),
-        addons: item.addons || [],
-        note: item.note || '',
-      })),
-      delivery: {
-        fullName: delivery.fullName.trim(),
-        phone: delivery.phone.trim(),
-        streetAddress: delivery.streetAddress.trim(),
-        deliveryInstructions: delivery.deliveryInstructions.trim(),
-      },
-    }
+    const activeAddress = getActiveAddress()
 
-    submitTimerRef.current = setTimeout(() => {
-      addDemoOrder(orderSnapshot)
-      clearCart()
-      setIsSubmitting(false)
-      navigate(`/orders/confirmation/${orderSnapshot.id}`, {
-        state: { order: orderSnapshot },
+    try {
+      const createdOrder = await placeOrder({
+        fullName: contact.fullName.trim(),
+        phone: contact.phone.trim(),
+        addressLine1: activeAddress.addressLine1,
+        addressLine2: activeAddress.addressLine2,
+        city: activeAddress.city,
+        postalCode: activeAddress.postalCode,
+        deliveryInstructions: contact.deliveryInstructions.trim(),
+      })
+      await clearCart({ skipBackend: true })
+      await refreshCart()
+
+      navigate(`/orders/confirmation/${createdOrder.id}`, {
+        state: {
+          order: createdOrder,
+        },
         replace: true,
       })
-    }, 300)
+    } catch (err) {
+      const responseData = err?.response?.data
+      const fieldErrors = {}
+      if (responseData && typeof responseData === 'object') {
+        if (responseData.delivery_phone?.[0]) fieldErrors.phone = responseData.delivery_phone[0]
+        if (responseData.delivery_address_line_1?.[0]) {
+          fieldErrors.addressLine1 = responseData.delivery_address_line_1[0]
+        }
+        if (responseData.delivery_postal_code?.[0]) {
+          fieldErrors.postalCode = responseData.delivery_postal_code[0]
+        }
+      }
+      if (Object.keys(fieldErrors).length > 0) {
+        setErrors(fieldErrors)
+      }
+
+      const message =
+        responseData?.message ||
+        responseData?.detail ||
+        Object.values(fieldErrors)[0] ||
+        'Unable to submit your order right now. Please try again.'
+      setFormError(message)
+      setIsSubmitting(false)
+      submittingRef.current = false
+    }
+  }
+
+  if (isCartLoading && items.length === 0) {
+    return (
+      <Card
+        padding="lg"
+        className="flex flex-col items-center text-center gap-3 py-12 max-w-xl mx-auto w-full"
+      >
+        <h1 className="font-headline text-headline-lg text-on-surface">
+          Loading checkout…
+        </h1>
+        <p className="font-body text-body-md text-on-surface-variant">
+          Retrieving your current cart from Little Lemon.
+        </p>
+      </Card>
+    )
   }
 
   if (items.length === 0) {
@@ -207,18 +349,6 @@ export function CheckoutPage() {
 
   return (
     <div className="flex flex-col gap-8">
-      {/* Frontend Demo Notice */}
-      <div
-        role="status"
-        className="rounded bg-info-container border border-info/30 px-4 py-3 flex items-start gap-3 text-on-info-container"
-      >
-        <Icon name="info" className="text-title-md shrink-0 mt-0.5" />
-        <p className="font-body text-body-sm">
-          Frontend checkout preview: delivery fields are for demonstration only, and
-          online payment and Django order creation will be connected in Phase 5.
-        </p>
-      </div>
-
       <form
         onSubmit={handlePlaceOrder}
         noValidate
@@ -231,15 +361,18 @@ export function CheckoutPage() {
               <h1 className="font-headline text-headline-lg text-on-surface">
                 Delivery Details
               </h1>
-              <Badge variant="neutral" isStatus={false}>
-                Demo Only
-              </Badge>
+              <Link
+                to="/profile"
+                className="font-label text-label-md text-primary hover:underline shrink-0"
+              >
+                Manage Profile
+              </Link>
             </div>
 
             {formError ? (
               <div
                 role="alert"
-                className="rounded bg-error-container border border-error/30 px-3.5 py-2.5 font-body text-body-sm text-on-error-container"
+                className="rounded bg-error-container border border-error/30 px-3.5 py-2.5 font-body text-body-sm text-error"
               >
                 {formError}
               </div>
@@ -251,38 +384,175 @@ export function CheckoutPage() {
                 label="Full name"
                 type="text"
                 autoComplete="name"
-                value={delivery.fullName}
-                onChange={handleFieldChange('fullName')}
+                placeholder="Elena Papadopoulos"
+                value={contact.fullName}
+                onChange={handleContactChange('fullName')}
                 error={errors.fullName}
               />
               <InputField
-                id="checkout-phone"
-                label="Phone number"
-                type="tel"
-                autoComplete="tel"
-                value={delivery.phone}
-                onChange={handleFieldChange('phone')}
-                error={errors.phone}
+                id="checkout-email"
+                label="Email address"
+                type="email"
+                value={contact.email}
+                disabled
+                readOnly
               />
             </div>
 
             <InputField
-              id="checkout-address"
-              label="Street address"
-              type="text"
-              autoComplete="street-address"
-              value={delivery.streetAddress}
-              onChange={handleFieldChange('streetAddress')}
-              error={errors.streetAddress}
+              id="checkout-phone"
+              label="Phone number"
+              type="tel"
+              autoComplete="tel"
+              placeholder="(312) 555-0194"
+              value={contact.phone}
+              onChange={handleContactChange('phone')}
+              error={errors.phone}
             />
+
+            {/* Delivery Address Mode Selection */}
+            {!isProfileLoading && hasSavedAddress ? (
+              <div className="flex flex-col gap-3 pt-1">
+                <span className="font-label text-label-md text-on-surface-variant">
+                  Delivery address
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => handleAddressModeChange('saved')}
+                    aria-pressed={usingSavedAddress}
+                    className={`text-left rounded border p-3.5 transition-colors duration-state-change cursor-pointer ${
+                      usingSavedAddress
+                        ? 'border-primary bg-surface-container-low'
+                        : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-title text-body-md font-semibold text-on-surface">
+                        Saved default address
+                      </span>
+                      <Icon
+                        name={
+                          usingSavedAddress
+                            ? 'radio_button_checked'
+                            : 'radio_button_unchecked'
+                        }
+                        className={`text-title-md ${
+                          usingSavedAddress ? 'text-primary' : 'text-on-surface-variant'
+                        }`}
+                      />
+                    </div>
+                    <p className="font-body text-body-sm text-on-surface-variant mt-1">
+                      {[
+                        savedProfile.addressLine1,
+                        savedProfile.addressLine2,
+                        [savedProfile.city, savedProfile.postalCode]
+                          .filter(Boolean)
+                          .join(' '),
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddressModeChange('custom')}
+                    aria-pressed={!usingSavedAddress}
+                    className={`text-left rounded border p-3.5 transition-colors duration-state-change cursor-pointer ${
+                      !usingSavedAddress
+                        ? 'border-primary bg-surface-container-low'
+                        : 'border-outline-variant bg-surface-container-lowest hover:bg-surface-container-low'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-title text-body-md font-semibold text-on-surface">
+                        Use a different address
+                      </span>
+                      <Icon
+                        name={
+                          !usingSavedAddress
+                            ? 'radio_button_checked'
+                            : 'radio_button_unchecked'
+                        }
+                        className={`text-title-md ${
+                          !usingSavedAddress ? 'text-primary' : 'text-on-surface-variant'
+                        }`}
+                      />
+                    </div>
+                    <p className="font-body text-body-sm text-on-surface-variant mt-1">
+                      One-time address for this order only (keeps your saved default
+                      unchanged).
+                    </p>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {!usingSavedAddress ? (
+              <div className="flex flex-col gap-4">
+                <InputField
+                  id="checkout-address-line-1"
+                  label="Address line 1"
+                  type="text"
+                  autoComplete="address-line1"
+                  placeholder="842 W Randolph St"
+                  value={customAddress.addressLine1}
+                  onChange={handleCustomAddressChange('addressLine1')}
+                  error={errors.addressLine1}
+                />
+
+                <InputField
+                  id="checkout-address-line-2"
+                  label="Address line 2 (optional)"
+                  type="text"
+                  autoComplete="address-line2"
+                  placeholder="Apt, suite, or floor"
+                  value={customAddress.addressLine2}
+                  onChange={handleCustomAddressChange('addressLine2')}
+                  error={errors.addressLine2}
+                />
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <InputField
+                    id="checkout-city"
+                    label="City"
+                    type="text"
+                    autoComplete="address-level2"
+                    placeholder="Chicago"
+                    value={customAddress.city}
+                    onChange={handleCustomAddressChange('city')}
+                    error={errors.city}
+                  />
+                  <InputField
+                    id="checkout-postal-code"
+                    label="Postal code"
+                    type="text"
+                    autoComplete="postal-code"
+                    placeholder="60607"
+                    value={customAddress.postalCode}
+                    onChange={handleCustomAddressChange('postalCode')}
+                    error={errors.postalCode}
+                  />
+                </div>
+
+                {hasSavedAddress ? (
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    This address will only be saved on this order and will not replace
+                    your default address in My Profile.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
 
             <InputField
               id="checkout-instructions"
-              label="Delivery instructions"
+              label="Delivery instructions (optional)"
               type="text"
-              value={delivery.deliveryInstructions}
-              onChange={handleFieldChange('deliveryInstructions')}
-              helperText="Demonstration fields only — delivery information is not saved to Django yet."
+              placeholder="Ring buzzer or leave at front desk"
+              value={contact.deliveryInstructions}
+              onChange={handleContactChange('deliveryInstructions')}
             />
           </Card>
 
@@ -292,13 +562,13 @@ export function CheckoutPage() {
                 Payment Method
               </h2>
               <Badge variant="neutral" isStatus={false}>
-                Not Connected
+                Pay on Delivery
               </Badge>
             </div>
 
             <div className="rounded bg-surface-container-low border border-outline-variant p-4 flex items-start gap-3">
               <Icon
-                name="credit_card_off"
+                name="payments"
                 className="text-title-lg text-on-surface-variant shrink-0 mt-0.5"
               />
               <div className="flex flex-col gap-1">
@@ -306,8 +576,9 @@ export function CheckoutPage() {
                   Online card processing is not enabled yet
                 </p>
                 <p className="font-body text-body-sm text-on-surface-variant">
-                  No payment card details are collected or charged in this preview. Placing
-                  an order creates a local demonstration confirmation only.
+                  No card details are collected here. Placing your order submits your
+                  cart and delivery details directly to Little Lemon and records your
+                  order total (${subtotal.toFixed(2)} items subtotal).
                 </p>
               </div>
             </div>
@@ -321,9 +592,9 @@ export function CheckoutPage() {
             radius="md"
             items={summaryItems}
             breakdown={summaryBreakdown}
-            totalLabel="Total"
+            totalLabel="Estimated Total"
             totalAmount={total}
-            footerNote="Demo order only · No payment is processed and no backend order is created."
+            footerNote={`Backend order total recorded at submission: $${subtotal.toFixed(2)}.`}
             action={
               <Button
                 type="submit"
@@ -334,8 +605,8 @@ export function CheckoutPage() {
               >
                 <span>
                   {isSubmitting
-                    ? 'Placing Demo Order...'
-                    : `Place Demo Order · $${total.toFixed(2)}`}
+                    ? 'Placing Order...'
+                    : `Place Order · $${subtotal.toFixed(2)}`}
                 </span>
               </Button>
             }

@@ -1,12 +1,11 @@
-import { Outlet, Route, Routes, useLocation } from 'react-router-dom'
+import { Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import {
   AuthLayout,
   CheckoutLayout,
   CustomerLayout,
   SidebarLayout,
 } from '../components/layout'
-import { useCart } from '../context'
-import { DEMO_PROFILES } from '../data'
+import { useAuth, useCart } from '../context'
 import { AuthPage } from '../pages/auth'
 import {
   ManagerAddMenuItemPage,
@@ -27,6 +26,7 @@ import {
   CheckoutPage,
   CustomerHomePage,
   CustomerMenuPage,
+  CustomerProfilePage,
   FoodItemDetailsPage,
   OrderConfirmationPage,
   OrderDetailsPage,
@@ -34,6 +34,7 @@ import {
   ShoppingCartPage,
 } from '../pages/customer'
 import { PlaceholderPage } from '../pages/PlaceholderPage'
+import { ProtectedRoute } from './ProtectedRoute'
 
 const MANAGER_NAV_ITEMS = [
   { key: 'overview', label: 'Overview', icon: 'dashboard', to: '/manager' },
@@ -79,12 +80,43 @@ function CustomerRouteShell({
   maxWidth = '7xl',
 }) {
   const { itemCount } = useCart()
+  const { user, isAuthenticated, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
+
+  const userTo = isAuthenticated
+    ? user?.isManager
+      ? '/manager'
+      : user?.isDeliveryCrew
+        ? '/delivery'
+        : '/profile'
+    : '/login'
+
+  const navItems = isAuthenticated
+    ? [
+        { key: 'home', label: 'Home', to: '/' },
+        { key: 'menu', label: 'Menu', to: '/menu' },
+        { key: 'orders', label: 'Orders', to: '/orders' },
+        { key: 'profile', label: 'My Profile', to: '/profile' },
+      ]
+    : [
+        { key: 'home', label: 'Home', to: '/' },
+        { key: 'menu', label: 'Menu', to: '/menu' },
+        { key: 'orders', label: 'Orders', to: '/orders' },
+      ]
 
   return (
     <CustomerLayout
       activeNav={activeNav}
+      navItems={navItems}
       cartCount={itemCount}
-      userLabel={DEMO_PROFILES.customer.shortName}
+      userLabel={isAuthenticated ? user?.displayName || user?.username : 'Sign In'}
+      userTo={userTo}
+      onSignOut={isAuthenticated ? handleSignOut : undefined}
       footerVariant={footerVariant}
       fullBleedMain={fullBleedMain}
       maxWidth={maxWidth}
@@ -112,6 +144,13 @@ function CheckoutRouteShell({
 
 function ManagerRouteShell() {
   const { pathname } = useLocation()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
 
   let activeKey = 'overview'
   if (pathname.startsWith('/manager/menu')) activeKey = 'menu'
@@ -124,13 +163,14 @@ function ManagerRouteShell() {
 
   return (
     <SidebarLayout
-      portalLabel={DEMO_PROFILES.manager.portalLabel}
+      portalLabel="Manager Portal"
       brandTo="/manager"
       navLabel="Manager navigation"
       navItems={MANAGER_NAV_ITEMS}
       activeKey={activeKey}
-      userName={DEMO_PROFILES.manager.name}
-      userSubtitle={DEMO_PROFILES.manager.roleTitle}
+      userName={user?.displayName || user?.username || 'Manager'}
+      userSubtitle={user?.roleLabel || 'Restaurant Manager'}
+      onSignOut={handleSignOut}
       maxWidth={maxWidth}
     >
       <Outlet />
@@ -140,6 +180,13 @@ function ManagerRouteShell() {
 
 function DeliveryRouteShell() {
   const { pathname } = useLocation()
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  const handleSignOut = async () => {
+    await logout()
+    navigate('/login', { replace: true })
+  }
 
   let activeKey = 'dashboard'
   if (pathname.startsWith('/delivery/orders')) activeKey = 'orders'
@@ -151,14 +198,15 @@ function DeliveryRouteShell() {
 
   return (
     <SidebarLayout
-      portalLabel={DEMO_PROFILES.delivery.portalLabel}
+      portalLabel="Delivery Dispatch"
       brandTo="/delivery"
       navLabel="Delivery navigation"
       navItems={DELIVERY_NAV_ITEMS}
       activeKey={activeKey}
-      userName={DEMO_PROFILES.delivery.name}
-      userSubtitle={DEMO_PROFILES.delivery.statusText}
+      userName={user?.displayName || user?.username || 'Delivery Crew'}
+      userSubtitle={user?.roleLabel || 'Delivery Crew'}
       userSubtitleTone="success"
+      onSignOut={handleSignOut}
       maxWidth={maxWidth}
     >
       <Outlet />
@@ -178,7 +226,7 @@ export function AppRouter() {
         <Route path="/login" element={<AuthPage />} />
       </Route>
 
-      {/* Customer Routes */}
+      {/* Public Customer Routes */}
       <Route
         element={
           <CustomerRouteShell activeNav="home" footerVariant="full" fullBleedMain />
@@ -199,58 +247,69 @@ export function AppRouter() {
         <Route path="/cart" element={<ShoppingCartPage />} />
       </Route>
 
-      <Route element={<CheckoutRouteShell />}>
-        <Route path="/checkout" element={<CheckoutPage />} />
-      </Route>
+      {/* Protected Customer Routes */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<CheckoutRouteShell />}>
+          <Route path="/checkout" element={<CheckoutPage />} />
+        </Route>
 
-      <Route
-        element={
-          <CheckoutRouteShell
-            backTo="/menu"
-            backLabel="Back to Menu"
-            statusLabel="Order Confirmed"
-          />
-        }
-      >
         <Route
-          path="/orders/confirmation/:id"
-          element={<OrderConfirmationPage />}
-        />
-      </Route>
-
-      <Route element={<CustomerRouteShell activeNav="orders" footerVariant="compact" />}>
-        <Route path="/orders" element={<OrderHistoryPage />} />
-      </Route>
-
-      <Route
-        element={
-          <CustomerRouteShell
-            activeNav="orders"
-            footerVariant="none"
-            maxWidth="5xl"
+          element={
+            <CheckoutRouteShell
+              backTo="/menu"
+              backLabel="Back to Menu"
+              statusLabel="Order Confirmed"
+            />
+          }
+        >
+          <Route
+            path="/orders/confirmation/:id"
+            element={<OrderConfirmationPage />}
           />
-        }
-      >
-        <Route path="/orders/:id" element={<OrderDetailsPage />} />
+        </Route>
+
+        <Route element={<CustomerRouteShell activeNav="profile" footerVariant="compact" />}>
+          <Route path="/profile" element={<CustomerProfilePage />} />
+        </Route>
+
+        <Route element={<CustomerRouteShell activeNav="orders" footerVariant="compact" />}>
+          <Route path="/orders" element={<OrderHistoryPage />} />
+        </Route>
+
+        <Route
+          element={
+            <CustomerRouteShell
+              activeNav="orders"
+              footerVariant="none"
+              maxWidth="5xl"
+            />
+          }
+        >
+          <Route path="/orders/:id" element={<OrderDetailsPage />} />
+        </Route>
       </Route>
 
-      {/* Manager Routes */}
-      <Route element={<ManagerRouteShell />}>
-        <Route path="/manager" element={<ManagerDashboardPage />} />
-        <Route path="/manager/menu" element={<ManagerMenuPage />} />
-        <Route path="/manager/menu/new" element={<ManagerAddMenuItemPage />} />
-        <Route path="/manager/menu/:id/edit" element={<ManagerEditMenuItemPage />} />
-        <Route path="/manager/orders" element={<ManagerOrdersPage />} />
-        <Route path="/manager/assign-crew" element={<ManagerAssignCrewPage />} />
-        <Route path="/manager/users" element={<ManagerUsersPage />} />
+      {/* Protected Manager Routes */}
+      <Route element={<ProtectedRoute allowedRoles={['manager']} />}>
+        <Route element={<ManagerRouteShell />}>
+          <Route path="/manager" element={<ManagerDashboardPage />} />
+          <Route path="/manager/menu" element={<ManagerMenuPage />} />
+          <Route path="/manager/menu/new" element={<ManagerAddMenuItemPage />} />
+          <Route path="/manager/menu/:id/edit" element={<ManagerEditMenuItemPage />} />
+          <Route path="/manager/orders" element={<ManagerOrdersPage />} />
+          <Route path="/manager/assign-crew" element={<ManagerAssignCrewPage />} />
+          <Route path="/manager/users" element={<ManagerUsersPage />} />
+        </Route>
       </Route>
 
-      {/* Delivery Crew Routes */}
-      <Route element={<DeliveryRouteShell />}>
-        <Route path="/delivery" element={<DeliveryDashboardPage />} />
-        <Route path="/delivery/orders" element={<DeliveryAssignedOrdersPage />} />
-        <Route path="/delivery/orders/:id" element={<DeliveryOrderDetailsPage />} />
-        <Route path="/delivery/status/:id" element={<DeliveryStatusPage />} />
+      {/* Protected Delivery Crew Routes */}
+      <Route element={<ProtectedRoute allowedRoles={['delivery_crew']} />}>
+        <Route element={<DeliveryRouteShell />}>
+          <Route path="/delivery" element={<DeliveryDashboardPage />} />
+          <Route path="/delivery/orders" element={<DeliveryAssignedOrdersPage />} />
+          <Route path="/delivery/orders/:id" element={<DeliveryOrderDetailsPage />} />
+          <Route path="/delivery/status/:id" element={<DeliveryStatusPage />} />
+        </Route>
       </Route>
 
       {/* Fallback */}

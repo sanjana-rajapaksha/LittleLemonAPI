@@ -7,8 +7,17 @@ from rest_framework.permissions import IsAuthenticated, AllowAny
 
 from django.db import transaction
 from django.utils import timezone
-from .models import MenuItem,Cart, Order, OrderItem ,Category
-from .serializers import CategorySerializer, MenuItemSerializer, UserSerializer, CartSerializer ,OrderSerializer,DeliveryCrewOrderSerializer
+from .models import MenuItem, Cart, Order, OrderItem, Category, CustomerProfile
+from .serializers import (
+    CategorySerializer,
+    CustomerProfileSerializer,
+    MenuItemSerializer,
+    UserSerializer,
+    CartSerializer,
+    OrderSerializer,
+    OrderDeliveryInputSerializer,
+    DeliveryCrewOrderSerializer,
+)
 from .permissions import IsManagerOrAdmin, IsManager, IsDeliveryCrew, IsManagerOrDeliveryCrew
 from django.db import IntegrityError
 from django.db import transaction
@@ -187,25 +196,41 @@ class CartView(generics.ListCreateAPIView):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Cart.objects.filter(user=self.request.user)  
+        return (
+            Cart.objects.filter(user=self.request.user)
+            .select_related('menuitem__category')
+            .order_by('id')
+        )
 
-    def perform_create(self, serializer):
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
         menuitem = serializer.validated_data['menuitem']
         quantity = serializer.validated_data['quantity']
 
+        existing_item = Cart.objects.filter(
+            user=request.user,
+            menuitem=menuitem,
+        ).first()
+
+        if existing_item:
+            existing_item.quantity += quantity
+            existing_item.unit_price = menuitem.price
+            existing_item.price = existing_item.unit_price * existing_item.quantity
+            existing_item.save()
+            output = self.get_serializer(existing_item)
+            return Response(output.data, status=status.HTTP_200_OK)
+
         unit_price = menuitem.price
         total_price = unit_price * quantity
-
-        try:
-            serializer.save(
-                user=self.request.user,
-                unit_price=unit_price,
-                price=total_price
-            )
-        except IntegrityError:
-            raise serializers.ValidationError({
-                'message': 'Item already exists in your cart.'
-            })
+        created_item = serializer.save(
+            user=request.user,
+            unit_price=unit_price,
+            price=total_price,
+        )
+        output = self.get_serializer(created_item)
+        return Response(output.data, status=status.HTTP_201_CREATED)
 
     def delete(self, request):
         Cart.objects.filter(user=request.user).delete()
@@ -213,7 +238,30 @@ class CartView(generics.ListCreateAPIView):
         return Response(
             {'message': 'Cart cleared successfully'},
             status=status.HTTP_200_OK
-    )
+        )
+
+
+class SingleCartItemView(generics.RetrieveUpdateDestroyAPIView):
+
+    serializer_class = CartSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return Cart.objects.filter(user=self.request.user).select_related(
+            'menuitem__category'
+        )
+
+    def perform_update(self, serializer):
+        menuitem = serializer.validated_data.get('menuitem', serializer.instance.menuitem)
+        quantity = serializer.validated_data.get('quantity', serializer.instance.quantity)
+        unit_price = menuitem.price
+        total_price = unit_price * quantity
+        serializer.save(
+            menuitem=menuitem,
+            quantity=quantity,
+            unit_price=unit_price,
+            price=total_price,
+        )
 
 
 class OrdersView(generics.ListCreateAPIView):
@@ -224,18 +272,28 @@ class OrdersView(generics.ListCreateAPIView):
     # GET: Retrieve orders based on user role
     def get_queryset(self):
         user = self.request.user
+        base_qs = (
+            Order.objects.select_related('delivery_crew')
+            .prefetch_related('items__menuitem__category')
+            .order_by('-id')
+        )
 
         if user.is_superuser or user.groups.filter(name='Manager').exists():
-            return Order.objects.all()
+            return base_qs
 
         elif user.groups.filter(name='Delivery Crew').exists():
-            return Order.objects.filter(delivery_crew=user)
+            return base_qs.filter(delivery_crew=user)
 
         else:
-            return Order.objects.filter(user=user)
+            return base_qs.filter(user=user)
 
     # POST: Create a new order
     def post(self, request):
+        # Validate optional per-order delivery snapshot fields
+        delivery_serializer = OrderDeliveryInputSerializer(data=request.data)
+        delivery_serializer.is_valid(raise_exception=True)
+        delivery_data = delivery_serializer.validated_data
+
         # Retrieve the authenticated customer's cart
         cart_items = Cart.objects.filter(
             user=request.user
@@ -248,17 +306,60 @@ class OrdersView(generics.ListCreateAPIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
+        profile = CustomerProfile.objects.filter(user=request.user).first()
+        default_full_name = (
+            f"{request.user.first_name} {request.user.last_name}".strip()
+            or request.user.username
+        )
+
+        has_custom_delivery = any(
+            field in request.data
+            for field in (
+                'delivery_full_name',
+                'delivery_phone',
+                'delivery_address_line_1',
+                'delivery_address_line_2',
+                'delivery_city',
+                'delivery_postal_code',
+                'delivery_instructions',
+            )
+        )
+
+        if has_custom_delivery:
+            delivery_full_name = delivery_data.get('delivery_full_name', default_full_name)
+            delivery_phone = delivery_data.get('delivery_phone', '')
+            delivery_address_line_1 = delivery_data.get('delivery_address_line_1', '')
+            delivery_address_line_2 = delivery_data.get('delivery_address_line_2', '')
+            delivery_city = delivery_data.get('delivery_city', '')
+            delivery_postal_code = delivery_data.get('delivery_postal_code', '')
+            delivery_instructions = delivery_data.get('delivery_instructions', '')
+        else:
+            delivery_full_name = default_full_name
+            delivery_phone = profile.phone_number if profile else ''
+            delivery_address_line_1 = profile.address_line_1 if profile else ''
+            delivery_address_line_2 = profile.address_line_2 if profile else ''
+            delivery_city = profile.city if profile else ''
+            delivery_postal_code = profile.postal_code if profile else ''
+            delivery_instructions = ''
+
         # Ensure all order creation operations succeed together
         with transaction.atomic():
 
             # Calculate the total order amount
             total = sum(item.price for item in cart_items)
 
-            # Create the order
+            # Create the order with an immutable delivery snapshot
             order = Order.objects.create(
                 user=request.user,
                 total=total,
-                date=timezone.now().date()
+                date=timezone.now().date(),
+                delivery_full_name=delivery_full_name,
+                delivery_phone=delivery_phone,
+                delivery_address_line_1=delivery_address_line_1,
+                delivery_address_line_2=delivery_address_line_2,
+                delivery_city=delivery_city,
+                delivery_postal_code=delivery_postal_code,
+                delivery_instructions=delivery_instructions,
             )
 
             # Create order items from cart items
@@ -275,7 +376,7 @@ class OrdersView(generics.ListCreateAPIView):
             cart_items.delete()
 
         # Return the created order
-        serializer = OrderSerializer(order)
+        serializer = OrderSerializer(order, context={'request': request})
 
         return Response(
             serializer.data,
@@ -290,15 +391,18 @@ class SingleOrderView(generics.RetrieveUpdateDestroyAPIView):
     # controls which order a user can access
     def get_queryset(self):
         user = self.request.user
+        base_qs = Order.objects.select_related('delivery_crew').prefetch_related(
+            'items__menuitem__category'
+        )
 
         if user.is_superuser or user.groups.filter(name='Manager').exists():
-            return Order.objects.all()
+            return base_qs
 
         elif user.groups.filter(name='Delivery Crew').exists():
-            return Order.objects.filter(delivery_crew=user)
+            return base_qs.filter(delivery_crew=user)
 
         else:
-            return Order.objects.filter(user=user)
+            return base_qs.filter(user=user)
 
     # controls which operations they can perform
     def get_permissions(self):
@@ -342,4 +446,16 @@ class CategoriesView(generics.ListCreateAPIView):
             #permission_classes = [IsAuthenticated]
             permission_classes = [AllowAny]
 
-        return [permission() for permission in permission_classes]       
+        return [permission() for permission in permission_classes]
+
+
+class CustomerProfileView(generics.RetrieveUpdateAPIView):
+    serializer_class = CustomerProfileSerializer
+    permission_classes = [IsAuthenticated]
+    http_method_names = ['get', 'patch', 'head', 'options']
+
+    def get_object(self):
+        profile, _ = CustomerProfile.objects.select_related('user').get_or_create(
+            user=self.request.user
+        )
+        return profile

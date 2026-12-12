@@ -1,21 +1,80 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { OrderProgressStepper } from '../../components/domain'
 import { Badge, Button, Card, Icon, PageHeader } from '../../components/ui'
 import { roundCurrency, useCart, useOrders } from '../../context'
-import { MENU_ITEMS } from '../../data'
 
 /**
- * Customer Order Details page displaying demonstration order status,
- * progress stepper, itemized receipt, delivery details, and Reorder Items action.
+ * Customer Order Details page displaying real Django order status,
+ * progress stepper, itemized receipt, and Reorder Items action.
  */
 export function OrderDetailsPage() {
   const { id } = useParams()
-  const { getOrderById } = useOrders()
+  const { getOrderById, fetchOrderById } = useOrders()
   const { addItem } = useCart()
+
+  const cachedOrder = getOrderById(id)
+  const [order, setOrder] = useState(cachedOrder)
+  const [isLoading, setIsLoading] = useState(!cachedOrder)
+  const [error, setError] = useState('')
+  const [isReordering, setIsReordering] = useState(false)
   const [reorderedSummary, setReorderedSummary] = useState(null)
 
-  const order = getOrderById(id)
+  useEffect(() => {
+    let isMounted = true
+
+    const loadOrder = async () => {
+      if (!cachedOrder) {
+        setIsLoading(true)
+      }
+      setError('')
+      try {
+        const fetched = await fetchOrderById(id)
+        if (!isMounted) return
+        setOrder(fetched)
+      } catch (err) {
+        if (!isMounted) return
+        setOrder(null)
+        setError(
+          err?.response?.status === 404
+            ? ''
+            : 'Unable to load order details right now. Please try again.'
+        )
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadOrder()
+    return () => {
+      isMounted = false
+    }
+  }, [id, fetchOrderById]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (isLoading) {
+    return (
+      <div className="flex flex-col gap-6">
+        <Link
+          to="/orders"
+          className="inline-flex items-center gap-1.5 font-label text-label-lg text-primary hover:underline self-start"
+        >
+          <Icon name="arrow_back" className="text-title-md" />
+          <span>Back to Order History</span>
+        </Link>
+
+        <Card padding="lg" className="flex flex-col items-start gap-2 max-w-xl">
+          <h1 className="font-headline text-headline-lg text-on-surface">
+            Loading order…
+          </h1>
+          <p className="font-body text-body-md text-on-surface-variant">
+            Fetching details for order #{id}.
+          </p>
+        </Card>
+      </div>
+    )
+  }
 
   if (!order) {
     return (
@@ -31,13 +90,16 @@ export function OrderDetailsPage() {
         <Card padding="lg" className="flex flex-col items-start gap-4 max-w-xl">
           <div className="flex flex-col gap-1.5">
             <h1 className="font-headline text-headline-lg text-on-surface">
-              Order not found
+              {error ? 'Could not load order' : 'Order not found'}
             </h1>
             <p className="font-body text-body-md text-on-surface-variant">
-              We could not find order{' '}
-              <span className="font-mono text-mono-md text-on-surface">#{id}</span>.
-              Session demonstration orders are kept in memory only and reset on page
-              reload.
+              {error || (
+                <>
+                  We could not find order{' '}
+                  <span className="font-mono text-mono-md text-on-surface">#{id}</span>{' '}
+                  in your account&apos;s order history.
+                </>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -53,30 +115,39 @@ export function OrderDetailsPage() {
     )
   }
 
-  const handleReorder = () => {
+  const handleReorder = async () => {
+    if (isReordering || !order.items.length) return
+    setIsReordering(true)
+    setReorderedSummary(null)
+
     let addedTotalCount = 0
 
-    for (const orderItem of order.items) {
-      const matchedDish = MENU_ITEMS.find(
-        (menuItem) => menuItem.id === orderItem.menuItemId
-      )
-      if (!matchedDish) continue
+    try {
+      for (const orderItem of order.items) {
+        const dishPayload = orderItem.menuItem || {
+          id: orderItem.menuItemId,
+          title: orderItem.title,
+          price: orderItem.unitPrice,
+          image: orderItem.image || '',
+        }
 
-      addItem(matchedDish, orderItem.quantity, {
-        addons: orderItem.addons || [],
-        note: orderItem.note || '',
+        await addItem(dishPayload, orderItem.quantity)
+        addedTotalCount += orderItem.quantity
+      }
+
+      setReorderedSummary({
+        count: addedTotalCount,
+        orderCode: order.orderCode,
       })
-      addedTotalCount += orderItem.quantity
+    } catch {
+      // CartContext surfaces error state
+    } finally {
+      setIsReordering(false)
     }
-
-    setReorderedSummary({
-      count: addedTotalCount,
-      orderCode: order.orderCode,
-    })
   }
 
   const subtitle = order.driverName
-    ? `${order.placedDetail} · Sample Driver: ${order.driverName} (Demo)`
+    ? `${order.placedDetail} · Assigned Delivery Crew: ${order.driverName}`
     : order.placedDetail
 
   return (
@@ -96,10 +167,11 @@ export function OrderDetailsPage() {
             variant="secondary"
             size="md"
             leftIcon="replay"
+            disabled={isReordering || order.items.length === 0}
             onClick={handleReorder}
             className="px-5 py-2.5"
           >
-            <span>Reorder Items</span>
+            <span>{isReordering ? 'Adding to Cart...' : 'Reorder Items'}</span>
           </Button>
         }
       />
@@ -124,24 +196,15 @@ export function OrderDetailsPage() {
       ) : null}
 
       {/* Progress Stepper */}
-      <div className="flex flex-col gap-2">
-        <OrderProgressStepper
-          title="Delivery Progress (Demo Preview)"
-          steps={order.progressSteps}
-        />
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Static demonstration milestones only — live kitchen and courier tracking is
-          not connected yet.
-        </p>
-      </div>
+      <OrderProgressStepper title="Order Progress" steps={order.progressSteps} />
 
-      {/* Items & Delivery Address */}
+      {/* Items & Order Info */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
         <Card
           as="section"
           radius="md"
           padding="md"
-          className={`${order.deliveryAddress ? 'md:col-span-7' : 'md:col-span-12'} flex flex-col gap-4`}
+          className="md:col-span-8 flex flex-col gap-4"
         >
           <h2 className="font-headline text-headline-md text-on-surface">
             Items Ordered
@@ -149,11 +212,6 @@ export function OrderDetailsPage() {
 
           <ul className="divide-y divide-outline-variant">
             {order.items.map((item) => {
-              const addonsText =
-                item.addons && item.addons.length > 0
-                  ? item.addons.map((addon) => addon.label).join(', ')
-                  : ''
-              const noteLine = [addonsText, item.note].filter(Boolean).join(' · ')
               const lineTotal = roundCurrency(
                 item.lineTotal ?? item.unitPrice * item.quantity
               )
@@ -167,11 +225,6 @@ export function OrderDetailsPage() {
                     <p className="font-title text-title-md text-on-surface">
                       {item.quantity}x {item.title}
                     </p>
-                    {noteLine ? (
-                      <p className="font-body text-body-sm text-on-surface-variant">
-                        {noteLine}
-                      </p>
-                    ) : null}
                     <p className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
                       ${Number(item.unitPrice).toFixed(2)} each
                     </p>
@@ -186,21 +239,9 @@ export function OrderDetailsPage() {
 
           <div className="border-t border-outline-variant pt-4 flex flex-col gap-2 text-body-md">
             <div className="flex justify-between text-on-surface-variant">
-              <span>Subtotal</span>
+              <span>Items Subtotal</span>
               <span className="font-mono tabular-nums">
                 ${Number(order.subtotal).toFixed(2)}
-              </span>
-            </div>
-            <div className="flex justify-between text-on-surface-variant">
-              <span>Delivery Fee</span>
-              <span className="font-mono tabular-nums">
-                ${Number(order.deliveryFee).toFixed(2)}
-              </span>
-            </div>
-            <div className="flex justify-between text-on-surface-variant">
-              <span>Estimated Tax</span>
-              <span className="font-mono tabular-nums">
-                ${Number(order.tax).toFixed(2)}
               </span>
             </div>
             <div className="flex justify-between font-title text-title-lg text-on-surface pt-2 border-t border-outline-variant">
@@ -212,43 +253,70 @@ export function OrderDetailsPage() {
           </div>
         </Card>
 
-        {order.deliveryAddress ? (
-          <Card
-            as="aside"
-            radius="md"
-            padding="md"
-            className="md:col-span-5 flex flex-col gap-4"
-          >
-            <h2 className="font-headline text-headline-md text-on-surface">
-              Delivery Address
-            </h2>
-            <div className="flex flex-col gap-1 text-body-md text-on-surface-variant">
-              <p className="font-title text-title-md text-on-surface">
-                {order.deliveryAddress.recipient}
-              </p>
-              <p>{order.deliveryAddress.street}</p>
+        <Card
+          as="aside"
+          radius="md"
+          padding="md"
+          className="md:col-span-4 flex flex-col gap-4"
+        >
+          <h2 className="font-headline text-headline-md text-on-surface">
+            Order Details
+          </h2>
+          <div className="flex flex-col gap-3 text-body-md">
+            <div className="flex justify-between gap-3">
+              <span className="text-on-surface-variant">Order ID</span>
+              <span className="font-mono text-mono-md text-on-surface">
+                {order.orderCode}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-on-surface-variant">Date</span>
+              <span className="text-on-surface">{order.date}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-on-surface-variant">Status</span>
+              <span className="text-on-surface">{order.status}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-on-surface-variant">Delivery Crew</span>
+              <span className="text-on-surface">
+                {order.driverName || 'Unassigned'}
+              </span>
+            </div>
+          </div>
+
+          {order.deliveryAddress ? (
+            <div className="pt-4 border-t border-outline-variant flex flex-col gap-1 text-body-md text-on-surface-variant">
+              <span className="font-label text-label-md uppercase tracking-wider pb-1">
+                Delivery Address
+              </span>
+              {order.deliveryAddress.recipient ? (
+                <p className="font-title text-title-md text-on-surface">
+                  {order.deliveryAddress.recipient}
+                </p>
+              ) : null}
+              {order.deliveryAddress.street ? (
+                <p>{order.deliveryAddress.street}</p>
+              ) : null}
+              {order.deliveryAddress.addressLine2 ? (
+                <p>{order.deliveryAddress.addressLine2}</p>
+              ) : null}
               {order.deliveryAddress.cityStateZip ? (
                 <p>{order.deliveryAddress.cityStateZip}</p>
               ) : null}
-              <p className="font-mono text-mono-md pt-1">
-                {order.deliveryAddress.phone}
-              </p>
+              {order.deliveryAddress.phone ? (
+                <p className="font-mono text-mono-md pt-1">
+                  {order.deliveryAddress.phone}
+                </p>
+              ) : null}
+              {order.deliveryAddress.note ? (
+                <p className="font-body text-body-sm pt-2 border-t border-outline-variant mt-2">
+                  Note: {order.deliveryAddress.note}
+                </p>
+              ) : null}
             </div>
-            {order.deliveryAddress.note ? (
-              <div className="pt-3 border-t border-outline-variant">
-                <p className="font-label text-label-md text-on-surface-variant">
-                  Note
-                </p>
-                <p className="font-body text-body-sm text-on-surface">
-                  {order.deliveryAddress.note}
-                </p>
-              </div>
-            ) : null}
-            <p className="font-body text-body-sm text-on-surface-variant pt-2 border-t border-outline-variant">
-              Demonstration details only — not stored on the backend.
-            </p>
-          </Card>
-        ) : null}
+          ) : null}
+        </Card>
       </div>
 
       {/* Footer Navigation Links */}

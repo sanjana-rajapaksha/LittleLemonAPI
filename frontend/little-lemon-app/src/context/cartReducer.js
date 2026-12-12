@@ -2,6 +2,8 @@ export const DELIVERY_FEE = 3.5
 export const TAX_RATE = 0.09
 
 export const CART_ACTIONS = {
+  SET_ITEMS: 'SET_ITEMS',
+  UPSERT_ITEM: 'UPSERT_ITEM',
   ADD_ITEM: 'ADD_ITEM',
   INCREASE_QUANTITY: 'INCREASE_QUANTITY',
   DECREASE_QUANTITY: 'DECREASE_QUANTITY',
@@ -12,30 +14,7 @@ export const CART_ACTIONS = {
 export const roundCurrency = (value) =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100
 
-export const DEFAULT_CART_ITEMS = [
-  {
-    cartItemId: '1::extra dressing on the side',
-    menuItemId: 1,
-    title: 'Greek Salad',
-    basePrice: 12.99,
-    price: 12.99,
-    quantity: 2,
-    image: '',
-    note: 'Extra dressing on the side',
-    addons: [],
-  },
-  {
-    cartItemId: '6::with whipped mascarpone',
-    menuItemId: 6,
-    title: 'Lemon Olive Oil Cake',
-    basePrice: 8.5,
-    price: 8.5,
-    quantity: 1,
-    image: '',
-    note: 'With whipped mascarpone',
-    addons: [],
-  },
-]
+export const DEFAULT_CART_ITEMS = []
 
 export const initialCartState = {
   items: DEFAULT_CART_ITEMS,
@@ -72,6 +51,43 @@ export function calculateCartTotals(items = []) {
 
 export function cartReducer(state, action) {
   switch (action.type) {
+    case CART_ACTIONS.SET_ITEMS: {
+      const nextItems = Array.isArray(action.payload) ? action.payload : []
+      return { ...state, items: nextItems }
+    }
+
+    case CART_ACTIONS.UPSERT_ITEM: {
+      const incoming = action.payload
+      if (!incoming) return state
+
+      const existingIndex = state.items.findIndex(
+        (item) =>
+          item.cartItemId === incoming.cartItemId ||
+          (incoming.backendId && item.backendId === incoming.backendId) ||
+          (incoming.menuItemId && item.menuItemId === incoming.menuItemId)
+      )
+
+      if (existingIndex !== -1) {
+        const updatedItems = state.items.map((item, idx) =>
+          idx === existingIndex
+            ? {
+                ...item,
+                ...incoming,
+                image: incoming.image || item.image || '',
+                note: incoming.note || item.note || '',
+                addons:
+                  incoming.addons && incoming.addons.length > 0
+                    ? incoming.addons
+                    : item.addons || [],
+              }
+            : item
+        )
+        return { ...state, items: updatedItems }
+      }
+
+      return { ...state, items: [...state.items, incoming] }
+    }
+
     case CART_ACTIONS.ADD_ITEM: {
       const {
         menuItemId,

@@ -148,6 +148,14 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 10,
 }
 
+DJOSER = {
+    'SERIALIZERS': {
+        'user_create': 'LittleLemonAPI.serializers.CustomUserCreateSerializer',
+        'user': 'LittleLemonAPI.serializers.CurrentUserSerializer',
+        'current_user': 'LittleLemonAPI.serializers.CurrentUserSerializer',
+    },
+}
+
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:5173",
 ]

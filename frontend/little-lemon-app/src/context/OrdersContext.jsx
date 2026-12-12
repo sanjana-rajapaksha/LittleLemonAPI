@@ -1,105 +1,126 @@
-import { useCallback, useMemo, useState } from 'react'
-import { CUSTOMER_ORDERS } from '../data'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  createOrder,
+  getOrderById as fetchOrderByIdRequest,
+  getOrders,
+} from '../services'
 import { OrdersContext } from './ordersContextObject'
-
-function normalizeDemoOrder(snapshot) {
-  const itemsSummary = (snapshot.items || [])
-    .map((item) => `${item.quantity}x ${item.title}`)
-    .join(', ')
-
-  return {
-    id: snapshot.id,
-    orderCode: `#${snapshot.id}`,
-    isDemoSessionOrder: true,
-    placedAt: `${snapshot.date} · Demo session`,
-    placedDetail: `Confirmed ${snapshot.date} · Demonstration preview`,
-    itemsSummary,
-    itemCount: snapshot.itemCount,
-    status: 'Demo Confirmed',
-    statusVariant: 'info',
-    driverName: null,
-    subtotal: snapshot.subtotal,
-    deliveryFee: snapshot.deliveryFee,
-    tax: snapshot.estimatedTax,
-    total: snapshot.total,
-    items: (snapshot.items || []).map((item) => ({
-      id: item.id,
-      menuItemId: item.menuItemId,
-      title: item.title,
-      quantity: item.quantity,
-      unitPrice: item.unitPrice,
-      lineTotal: item.lineTotal,
-      addons: item.addons || [],
-      note: item.note || '',
-    })),
-    deliveryAddress: snapshot.delivery
-      ? {
-          recipient: snapshot.delivery.fullName,
-          street: snapshot.delivery.streetAddress,
-          cityStateZip: '',
-          phone: snapshot.delivery.phone,
-          note: snapshot.delivery.deliveryInstructions || '',
-        }
-      : null,
-    progressSteps: [
-      {
-        key: 'confirmed',
-        label: 'Confirmed',
-        timestamp: snapshot.date,
-        state: 'completed',
-        icon: 'check',
-      },
-      {
-        key: 'preparing',
-        label: 'Preparing',
-        timestamp: 'Demo preview',
-        state: 'upcoming',
-        icon: 'skillet',
-      },
-      {
-        key: 'out_for_delivery',
-        label: 'Out for Delivery',
-        timestamp: 'Demo preview',
-        state: 'upcoming',
-        icon: 'delivery_dining',
-      },
-      {
-        key: 'delivered',
-        label: 'Delivered',
-        timestamp: 'Demo preview',
-        state: 'upcoming',
-        icon: 'home',
-      },
-    ],
-  }
-}
+import { useAuth } from './useAuth'
 
 /**
- * In-memory demonstration orders provider seeded with sample CUSTOMER_ORDERS.
- * Registers session demo orders without browser storage; designed to be swapped
- * for Django API queries in Phase 5.
+ * Provides authenticated customer orders backed by the Django Orders API.
+ * Handles listing orders, fetching individual order details, and creating orders.
  */
 export function OrdersProvider({ children }) {
-  const [orders, setOrders] = useState(CUSTOMER_ORDERS)
+  const { isAuthenticated, isInitializing, user } = useAuth()
+  const [orders, setOrders] = useState([])
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState('')
 
-  const addDemoOrder = useCallback((snapshot) => {
-    const normalized = normalizeDemoOrder(snapshot)
-    setOrders((prev) => [normalized, ...prev])
-    return normalized
+  const refreshOrders = useCallback(async () => {
+    if (!isAuthenticated) {
+      return []
+    }
+
+    setIsLoading(true)
+    setError('')
+    try {
+      const fetchedOrders = await getOrders()
+      setOrders(fetchedOrders)
+      return fetchedOrders
+    } catch (err) {
+      console.error('Error fetching orders:', err)
+      setError('Unable to load your orders right now. Please try again.')
+      return []
+    } finally {
+      setIsLoading(false)
+    }
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    if (isInitializing || !isAuthenticated) return
+
+    let isMounted = true
+
+    const loadOrders = async () => {
+      setIsLoading(true)
+      setError('')
+      try {
+        const fetchedOrders = await getOrders()
+        if (!isMounted) return
+        setOrders(fetchedOrders)
+      } catch (err) {
+        if (!isMounted) return
+        console.error('Error fetching orders:', err)
+        setError('Unable to load your orders right now. Please try again.')
+      } finally {
+        if (isMounted) {
+          setIsLoading(false)
+        }
+      }
+    }
+
+    loadOrders()
+
+    return () => {
+      isMounted = false
+    }
+  }, [isAuthenticated, isInitializing, user?.id])
+
+  const placeOrder = useCallback(async (deliveryPayload) => {
+    const createdOrder = await createOrder(deliveryPayload)
+    setOrders((prev) => [
+      createdOrder,
+      ...prev.filter((order) => String(order.id) !== String(createdOrder.id)),
+    ])
+    return createdOrder
   }, [])
 
+  const fetchOrderById = useCallback(async (id) => {
+    const order = await fetchOrderByIdRequest(id)
+    setOrders((prev) => {
+      const exists = prev.some((existing) => String(existing.id) === String(order.id))
+      if (exists) {
+        return prev.map((existing) =>
+          String(existing.id) === String(order.id) ? order : existing
+        )
+      }
+      return [order, ...prev]
+    })
+    return order
+  }, [])
+
+  const visibleOrders = useMemo(
+    () => (isAuthenticated ? orders : []),
+    [isAuthenticated, orders]
+  )
+
   const getOrderById = useCallback(
-    (id) => orders.find((order) => String(order.id) === String(id)) || null,
-    [orders]
+    (id) =>
+      visibleOrders.find((order) => String(order.id) === String(id)) || null,
+    [visibleOrders]
   )
 
   const value = useMemo(
     () => ({
-      orders,
-      addDemoOrder,
+      orders: visibleOrders,
+      isLoading: isAuthenticated ? isLoading : false,
+      error: isAuthenticated ? error : '',
+      refreshOrders,
+      placeOrder,
+      fetchOrderById,
       getOrderById,
     }),
-    [orders, addDemoOrder, getOrderById]
+    [
+      visibleOrders,
+      isAuthenticated,
+      isLoading,
+      error,
+      refreshOrders,
+      placeOrder,
+      fetchOrderById,
+      getOrderById,
+    ]
   )
 
   return (

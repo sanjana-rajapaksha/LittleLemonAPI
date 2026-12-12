@@ -9,9 +9,11 @@ urlpatterns = [
     path('groups/manager/users', views.ManagerGroupView.as_view()),
     path('groups/delivery-crew/users',views.DeliveryCrewGroupView.as_view()),
     path('cart/menu-items', views.CartView.as_view()),
+    path('cart/menu-items/<int:pk>', views.SingleCartItemView.as_view()),
     path('orders', views.OrdersView.as_view()),
     path('orders/<int:pk>', views.SingleOrderView.as_view()),
     path('categories', views.CategoriesView.as_view()),
+    path('customer/profile/', views.CustomerProfileView.as_view(), name='customer-profile'),
 ]
 
 #Djoser automatically provides commonly used user authentication endpoints

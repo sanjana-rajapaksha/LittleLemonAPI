@@ -15,6 +15,9 @@ export function ShoppingCartPage() {
     deliveryFee,
     estimatedTax,
     total,
+    isLoading,
+    isSyncing,
+    error,
     increaseQuantity,
     decreaseQuantity,
     removeItem,
@@ -44,7 +47,28 @@ export function ShoppingCartPage() {
         </Link>
       </div>
 
-      {items.length === 0 ? (
+      {error ? (
+        <div
+          role="alert"
+          className="rounded bg-error-container border border-error/30 px-4 py-3 font-body text-body-sm text-error"
+        >
+          {error}
+        </div>
+      ) : null}
+
+      {isLoading ? (
+        <Card
+          padding="lg"
+          className="flex flex-col items-center text-center gap-3 py-12 max-w-xl mx-auto w-full"
+        >
+          <h2 className="font-headline text-headline-md text-on-surface">
+            Loading your cart…
+          </h2>
+          <p className="font-body text-body-md text-on-surface-variant">
+            Fetching your saved dishes from Little Lemon.
+          </p>
+        </Card>
+      ) : items.length === 0 ? (
         <Card
           padding="lg"
           className="flex flex-col items-center text-center gap-5 py-12 max-w-xl mx-auto w-full"
@@ -152,8 +176,9 @@ export function ShoppingCartPage() {
                     <button
                       type="button"
                       onClick={() => removeItem(item.cartItemId)}
+                      disabled={isSyncing}
                       aria-label={`Remove ${item.title}`}
-                      className="text-on-surface-variant hover:text-error p-1.5 cursor-pointer transition-colors duration-state-change"
+                      className="text-on-surface-variant hover:text-error p-1.5 cursor-pointer transition-colors duration-state-change disabled:opacity-50"
                     >
                       <Icon name="delete" className="text-title-lg" />
                     </button>
@@ -167,7 +192,8 @@ export function ShoppingCartPage() {
                 variant="ghost"
                 size="sm"
                 leftIcon="delete_sweep"
-                onClick={clearCart}
+                disabled={isSyncing}
+                onClick={() => clearCart()}
               >
                 <span>Clear cart</span>
               </Button>

@@ -164,15 +164,19 @@ const categoryOptions = useMemo(
       .filter((group) => group.dishes.length > 0)
   }, [filteredAndSortedItems, selectedCategory, categories])
 
-  const handleQuickAdd = (dish) => {
-    addItem(dish, 1, { addons: [], note: '' })
-    setRecentlyAddedId(dish.id)
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current)
+  const handleQuickAdd = async (dish) => {
+    try {
+      await addItem(dish, 1, { addons: [], note: '' })
+      setRecentlyAddedId(dish.id)
+      if (resetTimerRef.current) {
+        clearTimeout(resetTimerRef.current)
+      }
+      resetTimerRef.current = setTimeout(() => {
+        setRecentlyAddedId(null)
+      }, 1200)
+    } catch {
+      // Error state is handled by CartContext
     }
-    resetTimerRef.current = setTimeout(() => {
-      setRecentlyAddedId(null)
-    }, 1200)
   }
 
   const handleResetFilters = () => {

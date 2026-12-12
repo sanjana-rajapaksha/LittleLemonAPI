@@ -1,5 +1,6 @@
 export { CustomerHomePage } from './CustomerHomePage'
 export { CustomerMenuPage } from './CustomerMenuPage'
+export { CustomerProfilePage } from './CustomerProfilePage'
 export { FoodItemDetailsPage } from './FoodItemDetailsPage'
 export { ShoppingCartPage } from './ShoppingCartPage'
 export { CheckoutPage } from './CheckoutPage'

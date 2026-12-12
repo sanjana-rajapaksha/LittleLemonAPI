@@ -58,15 +58,19 @@ export function CustomerHomePage() {
     }
   }, [])
 
-  const handleAddToCart = (dish) => {
-    addItem(dish, 1)
-    setRecentlyAddedId(dish.id)
-    if (resetTimerRef.current) {
-      clearTimeout(resetTimerRef.current)
+  const handleAddToCart = async (dish) => {
+    try {
+      await addItem(dish, 1)
+      setRecentlyAddedId(dish.id)
+      if (resetTimerRef.current) {
+        clearTimeout(resetTimerRef.current)
+      }
+      resetTimerRef.current = setTimeout(() => {
+        setRecentlyAddedId(null)
+      }, 1500)
+    } catch {
+      // Error state is handled by CartContext
     }
-    resetTimerRef.current = setTimeout(() => {
-      setRecentlyAddedId(null)
-    }, 1500)
   }
 
   return (

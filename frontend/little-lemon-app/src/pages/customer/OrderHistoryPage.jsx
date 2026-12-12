@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Badge,
@@ -23,19 +23,23 @@ function getOrderItemCount(order) {
 }
 
 /**
- * Customer Order History page displaying demonstration orders in a DataTable
+ * Customer Order History page displaying real Django orders in a DataTable
  * on tablet/desktop and stacked Cards on mobile, with status filtering.
  */
 export function OrderHistoryPage() {
-  const { orders } = useOrders()
+  const { orders, isLoading, error, refreshOrders } = useOrders()
   const [statusFilter, setStatusFilter] = useState('all')
+
+  useEffect(() => {
+    refreshOrders()
+  }, [refreshOrders])
 
   const filteredOrders = useMemo(() => {
     if (statusFilter === 'in_progress') {
-      return orders.filter((order) => order.status !== 'Delivered')
+      return orders.filter((order) => !order.rawStatus)
     }
     if (statusFilter === 'delivered') {
-      return orders.filter((order) => order.status === 'Delivered')
+      return orders.filter((order) => Boolean(order.rawStatus))
     }
     return orders
   }, [orders, statusFilter])
@@ -46,16 +50,7 @@ export function OrderHistoryPage() {
         key: 'orderCode',
         header: 'Order ID',
         cellClassName: 'font-mono text-mono-md text-on-surface tabular-nums whitespace-nowrap',
-        render: (order) => (
-          <div className="flex items-center gap-2">
-            <span>{order.orderCode}</span>
-            {order.isDemoSessionOrder ? (
-              <Badge variant="neutral" size="sm" isStatus={false}>
-                Session Demo
-              </Badge>
-            ) : null}
-          </div>
-        ),
+        render: (order) => <span>{order.orderCode}</span>,
       },
       {
         key: 'placedAt',
@@ -114,17 +109,6 @@ export function OrderHistoryPage() {
 
   return (
     <>
-      <div
-        role="status"
-        className="rounded bg-info-container border border-info/30 px-4 py-3 flex items-start gap-3 text-on-info-container"
-      >
-        <Icon name="info" className="text-title-md shrink-0 mt-0.5" />
-        <p className="font-body text-body-sm">
-          Demonstration order history: sample orders and current-session demo
-          checkouts are kept in memory only and are not persisted to Django yet.
-        </p>
-      </div>
-
       <PageHeader
         title="Order History"
         subtitle="Track active deliveries or reorder your Mediterranean favorites."
@@ -138,7 +122,33 @@ export function OrderHistoryPage() {
         }
       />
 
-      {orders.length === 0 ? (
+      {error ? (
+        <Card padding="lg" className="flex flex-col items-start gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-headline text-headline-md text-on-surface">
+              Could not load orders
+            </h2>
+            <p className="font-body text-body-md text-on-surface-variant">
+              {error}
+            </p>
+          </div>
+          <Button variant="secondary" size="md" onClick={refreshOrders}>
+            <span>Retry</span>
+          </Button>
+        </Card>
+      ) : isLoading && orders.length === 0 ? (
+        <Card
+          padding="lg"
+          className="flex flex-col items-center text-center gap-3 py-12 max-w-xl mx-auto w-full"
+        >
+          <h2 className="font-headline text-headline-md text-on-surface">
+            Loading order history…
+          </h2>
+          <p className="font-body text-body-md text-on-surface-variant">
+            Fetching your past and active Little Lemon orders.
+          </p>
+        </Card>
+      ) : orders.length === 0 ? (
         <Card
           padding="lg"
           className="flex flex-col items-center text-center gap-5 py-12 max-w-xl mx-auto w-full"
@@ -160,10 +170,7 @@ export function OrderHistoryPage() {
           </Button>
         </Card>
       ) : filteredOrders.length === 0 ? (
-        <Card
-          padding="lg"
-          className="flex flex-col items-start gap-4"
-        >
+        <Card padding="lg" className="flex flex-col items-start gap-4">
           <div className="flex flex-col gap-1">
             <h2 className="font-headline text-headline-md text-on-surface">
               No orders in this status
@@ -200,16 +207,9 @@ export function OrderHistoryPage() {
                   className="flex flex-col gap-3"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-mono-md font-semibold text-on-surface tabular-nums">
-                        {order.orderCode}
-                      </span>
-                      {order.isDemoSessionOrder ? (
-                        <Badge variant="neutral" size="sm" isStatus={false}>
-                          Demo
-                        </Badge>
-                      ) : null}
-                    </div>
+                    <span className="font-mono text-mono-md font-semibold text-on-surface tabular-nums">
+                      {order.orderCode}
+                    </span>
                     <Badge variant={order.statusVariant} dot>
                       {order.status}
                     </Badge>

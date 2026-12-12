@@ -1,4 +1,18 @@
-import { useCallback, useMemo, useReducer } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react'
+import {
+  addCartItem,
+  clearCartItems,
+  getCartItems,
+  removeCartItem,
+  updateCartItemQuantity,
+} from '../services'
 import { CartContext } from './cartContextObject'
 import {
   CART_ACTIONS,
@@ -6,53 +20,268 @@ import {
   cartReducer,
   initialCartState,
 } from './cartReducer'
+import { useAuth } from './useAuth'
 
 /**
- * Provides cart items, mutation helpers, and derived pricing totals
- * across customer-facing routes.
+ * Provides shopping cart items, mutation helpers, and derived pricing totals.
+ * Synchronizes directly with the Django Cart API when authenticated and keeps
+ * guest browsing functional before sign-in.
  */
 export function CartProvider({ children, initialItems }) {
+  const { isAuthenticated, isInitializing, user } = useAuth()
   const [state, dispatch] = useReducer(
     cartReducer,
     initialItems ? { items: initialItems } : initialCartState
   )
+  const [isLoading, setIsLoading] = useState(false)
+  const [isSyncing, setIsSyncing] = useState(false)
+  const [error, setError] = useState('')
 
-  const addItem = useCallback((item, quantity = 1, options = {}) => {
-    dispatch({
-      type: CART_ACTIONS.ADD_ITEM,
-      payload: {
+  const itemsRef = useRef(state.items)
+  const prevAuthRef = useRef(false)
+  const guestItemsRef = useRef([])
+
+  useEffect(() => {
+    itemsRef.current = state.items
+  }, [state.items])
+
+  const refreshCart = useCallback(async () => {
+    if (!isAuthenticated) {
+      return []
+    }
+
+    setIsLoading(true)
+    setError('')
+    try {
+      const backendItems = await getCartItems()
+      dispatch({ type: CART_ACTIONS.SET_ITEMS, payload: backendItems })
+      return backendItems
+    } catch (err) {
+      console.error('Error fetching cart items:', err)
+      setError('Unable to load your cart right now. Please try again.')
+      return itemsRef.current
+    } finally {
+      setIsLoading(false)
+    }
+  }, [isAuthenticated])
+
+  useEffect(() => {
+    if (isInitializing) return
+
+    let isMounted = true
+
+    const syncOnAuthChange = async () => {
+      if (isAuthenticated) {
+        setIsLoading(true)
+        setError('')
+        try {
+          if (guestItemsRef.current.length > 0) {
+            const pendingGuestItems = [...guestItemsRef.current]
+            guestItemsRef.current = []
+            for (const guestItem of pendingGuestItems) {
+              const menuItemId = guestItem.menuItemId ?? guestItem.id
+              if (menuItemId) {
+                await addCartItem(menuItemId, guestItem.quantity)
+              }
+            }
+          }
+
+          const backendItems = await getCartItems()
+          if (!isMounted) return
+          dispatch({ type: CART_ACTIONS.SET_ITEMS, payload: backendItems })
+        } catch (err) {
+          if (!isMounted) return
+          console.error('Error syncing cart with Django:', err)
+          setError('Unable to load your saved cart right now.')
+        } finally {
+          if (isMounted) {
+            setIsLoading(false)
+          }
+        }
+      } else if (prevAuthRef.current) {
+        // User signed out — clear any previous customer's cart data
+        guestItemsRef.current = []
+        dispatch({ type: CART_ACTIONS.CLEAR_CART })
+        setError('')
+      }
+
+      prevAuthRef.current = isAuthenticated
+    }
+
+    syncOnAuthChange()
+
+    return () => {
+      isMounted = false
+    }
+  }, [isAuthenticated, isInitializing, user?.id])
+
+  const addItem = useCallback(
+    async (item, quantity = 1, options = {}) => {
+      setError('')
+      const menuItemId = item.menuItemId ?? item.id
+      const note = options.note ?? item.note ?? ''
+      const addons = options.addons ?? item.addons ?? []
+
+      if (isAuthenticated && menuItemId) {
+        setIsSyncing(true)
+        try {
+          const savedItem = await addCartItem(menuItemId, quantity)
+          dispatch({
+            type: CART_ACTIONS.UPSERT_ITEM,
+            payload: {
+              ...savedItem,
+              image: savedItem.image || item.image || '',
+              note: String(note || '').trim(),
+              addons,
+            },
+          })
+          return savedItem
+        } catch (err) {
+          console.error('Error adding item to backend cart:', err)
+          setError('Unable to add item to your cart. Please try again.')
+          throw err
+        } finally {
+          setIsSyncing(false)
+        }
+      }
+
+      const payload = {
         ...item,
+        menuItemId,
         quantity,
-        note: options.note ?? item.note ?? '',
-        addons: options.addons ?? item.addons ?? [],
-      },
-    })
-  }, [])
+        note,
+        addons,
+      }
+      dispatch({ type: CART_ACTIONS.ADD_ITEM, payload })
+      guestItemsRef.current = [...guestItemsRef.current, payload]
+      return payload
+    },
+    [isAuthenticated]
+  )
 
-  const increaseQuantity = useCallback((cartItemId) => {
-    dispatch({
-      type: CART_ACTIONS.INCREASE_QUANTITY,
-      payload: { cartItemId },
-    })
-  }, [])
+  const increaseQuantity = useCallback(
+    async (cartItemId) => {
+      setError('')
+      const target = itemsRef.current.find((item) => item.cartItemId === cartItemId)
+      if (!target) return
 
-  const decreaseQuantity = useCallback((cartItemId) => {
-    dispatch({
-      type: CART_ACTIONS.DECREASE_QUANTITY,
-      payload: { cartItemId },
-    })
-  }, [])
+      if (isAuthenticated && target.backendId) {
+        setIsSyncing(true)
+        try {
+          const updated = await updateCartItemQuantity(
+            target.backendId,
+            target.quantity + 1
+          )
+          dispatch({ type: CART_ACTIONS.UPSERT_ITEM, payload: updated })
+        } catch (err) {
+          console.error('Error updating cart quantity:', err)
+          setError('Unable to update item quantity. Please try again.')
+        } finally {
+          setIsSyncing(false)
+        }
+        return
+      }
 
-  const removeItem = useCallback((cartItemId) => {
-    dispatch({
-      type: CART_ACTIONS.REMOVE_ITEM,
-      payload: { cartItemId },
-    })
-  }, [])
+      dispatch({
+        type: CART_ACTIONS.INCREASE_QUANTITY,
+        payload: { cartItemId },
+      })
+    },
+    [isAuthenticated]
+  )
 
-  const clearCart = useCallback(() => {
-    dispatch({ type: CART_ACTIONS.CLEAR_CART })
-  }, [])
+  const decreaseQuantity = useCallback(
+    async (cartItemId) => {
+      setError('')
+      const target = itemsRef.current.find((item) => item.cartItemId === cartItemId)
+      if (!target) return
+
+      if (isAuthenticated && target.backendId) {
+        setIsSyncing(true)
+        try {
+          if (target.quantity <= 1) {
+            await removeCartItem(target.backendId)
+            dispatch({
+              type: CART_ACTIONS.REMOVE_ITEM,
+              payload: { cartItemId },
+            })
+          } else {
+            const updated = await updateCartItemQuantity(
+              target.backendId,
+              target.quantity - 1
+            )
+            dispatch({ type: CART_ACTIONS.UPSERT_ITEM, payload: updated })
+          }
+        } catch (err) {
+          console.error('Error updating cart quantity:', err)
+          setError('Unable to update item quantity. Please try again.')
+        } finally {
+          setIsSyncing(false)
+        }
+        return
+      }
+
+      dispatch({
+        type: CART_ACTIONS.DECREASE_QUANTITY,
+        payload: { cartItemId },
+      })
+    },
+    [isAuthenticated]
+  )
+
+  const removeItem = useCallback(
+    async (cartItemId) => {
+      setError('')
+      const target = itemsRef.current.find((item) => item.cartItemId === cartItemId)
+
+      if (isAuthenticated && target?.backendId) {
+        setIsSyncing(true)
+        try {
+          await removeCartItem(target.backendId)
+          dispatch({
+            type: CART_ACTIONS.REMOVE_ITEM,
+            payload: { cartItemId },
+          })
+        } catch (err) {
+          console.error('Error removing cart item:', err)
+          setError('Unable to remove item from your cart. Please try again.')
+        } finally {
+          setIsSyncing(false)
+        }
+        return
+      }
+
+      dispatch({
+        type: CART_ACTIONS.REMOVE_ITEM,
+        payload: { cartItemId },
+      })
+    },
+    [isAuthenticated]
+  )
+
+  const clearCart = useCallback(
+    async ({ skipBackend = false } = {}) => {
+      setError('')
+
+      if (isAuthenticated && !skipBackend) {
+        setIsSyncing(true)
+        try {
+          await clearCartItems()
+        } catch (err) {
+          console.error('Error clearing backend cart:', err)
+          setError('Unable to clear your cart. Please try again.')
+          setIsSyncing(false)
+          return
+        } finally {
+          setIsSyncing(false)
+        }
+      }
+
+      guestItemsRef.current = []
+      dispatch({ type: CART_ACTIONS.CLEAR_CART })
+    },
+    [isAuthenticated]
+  )
 
   const totals = useMemo(() => calculateCartTotals(state.items), [state.items])
 
@@ -60,6 +289,10 @@ export function CartProvider({ children, initialItems }) {
     () => ({
       items: state.items,
       ...totals,
+      isLoading,
+      isSyncing,
+      error,
+      refreshCart,
       addItem,
       increaseQuantity,
       decreaseQuantity,
@@ -69,6 +302,10 @@ export function CartProvider({ children, initialItems }) {
     [
       state.items,
       totals,
+      isLoading,
+      isSyncing,
+      error,
+      refreshCart,
       addItem,
       increaseQuantity,
       decreaseQuantity,

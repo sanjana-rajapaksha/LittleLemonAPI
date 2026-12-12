@@ -18,6 +18,7 @@ export function CustomerLayout({
   cartCount = 0,
   userLabel = 'Sign In',
   userTo = '/login',
+  onSignOut,
   cartTo = '/cart',
   navItems = DEFAULT_NAV_ITEMS,
   footerVariant = 'compact',
@@ -84,6 +85,18 @@ export function CustomerLayout({
               <span>{userLabel}</span>
             </Link>
 
+            {onSignOut ? (
+              <button
+                type="button"
+                onClick={onSignOut}
+                aria-label="Sign out"
+                title="Sign out"
+                className="hidden sm:inline-flex items-center justify-center p-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container-low hover:text-primary transition-colors duration-state-change cursor-pointer"
+              >
+                <Icon name="logout" className="text-title-md" />
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -117,7 +130,7 @@ export function CustomerLayout({
                 )
               })}
             </nav>
-            <div className="pt-2 border-t border-outline-variant">
+            <div className="pt-2 border-t border-outline-variant flex flex-col gap-2">
               <Link
                 to={userTo}
                 onClick={() => setMobileMenuOpen(false)}
@@ -126,6 +139,19 @@ export function CustomerLayout({
                 <Icon name="person" className="text-title-md" />
                 <span>{userLabel}</span>
               </Link>
+              {onSignOut ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false)
+                    onSignOut()
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-label text-label-lg hover:bg-surface-container cursor-pointer"
+                >
+                  <Icon name="logout" className="text-title-md" />
+                  <span>Sign Out</span>
+                </button>
+              ) : null}
             </div>
           </div>
         ) : null}

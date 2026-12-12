@@ -58,16 +58,20 @@ function FoodItemDetailsContent({ dish }) {
     setQuantity((prev) => prev + 1)
   }
 
-  const handleAddToCart = () => {
-    addItem(dish, quantity, {
-      addons: selectedAddons,
-      note: kitchenNote.trim(),
-    })
-    setAddedSummary({
-      quantity,
-      title: dish.title,
-      lineTotal,
-    })
+  const handleAddToCart = async () => {
+    try {
+      await addItem(dish, quantity, {
+        addons: selectedAddons,
+        note: kitchenNote.trim(),
+      })
+      setAddedSummary({
+        quantity,
+        title: dish.title,
+        lineTotal,
+      })
+    } catch {
+      setAddedSummary(null)
+    }
   }
 
   return (
