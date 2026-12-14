@@ -7,5 +7,7 @@ from .models import CustomerProfile
 
 @receiver(post_save, sender=User)
 def create_customer_profile(sender, instance, created, **kwargs):
+    if kwargs.get('raw'):
+        return
     if created:
         CustomerProfile.objects.get_or_create(user=instance)

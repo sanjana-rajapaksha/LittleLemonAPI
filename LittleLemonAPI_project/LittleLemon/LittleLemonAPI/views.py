@@ -5,12 +5,15 @@ from django.contrib.auth.models import User, Group
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
+from django.db.models import Count
+from django.db.models.deletion import ProtectedError
 from django.utils import timezone
 from .models import MenuItem, Cart, Order, OrderItem, Category, CustomerProfile
 from .serializers import (
     CategorySerializer,
     CustomerProfileSerializer,
+    ManagerUserListSerializer,
     MenuItemSerializer,
     UserSerializer,
     CartSerializer,
@@ -24,7 +27,7 @@ from django.db import transaction
 
 # Create your views here.
 class MenuItemsView(generics.ListCreateAPIView):  #ListAPIView retrieves multiple objects
-    queryset = MenuItem.objects.all()             #ListCreateAPIView allows both GET and POST requests
+    queryset = MenuItem.objects.select_related('category').order_by('id')  #ListCreateAPIView allows both GET and POST requests
     serializer_class = MenuItemSerializer
 
     filterset_fields = ['category']
@@ -53,18 +56,46 @@ class SingleMenuItemView(generics.RetrieveUpdateDestroyAPIView):  #RetrieveAPIVi
 
         return [permission() for permission in permission_classes]
 
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if OrderItem.objects.filter(menuitem=instance).exists():
+            return Response(
+                {
+                    'message': (
+                        'Cannot delete this menu item because it is referenced by existing orders. '
+                        'Mark the item as unavailable instead.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {
+                    'message': (
+                        'Cannot delete this menu item because it is referenced by existing orders. '
+                        'Mark the item as unavailable instead.'
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class ManagerGroupView(APIView):
 
-    permission_classes = [IsManager]
+    permission_classes = [IsManagerOrAdmin]
 
     def get(self, request):
-        managers = User.objects.filter(groups__name='Manager')
+        managers = User.objects.filter(groups__name='Manager').order_by('id')
         serializer = UserSerializer(managers, many=True)
         return Response(serializer.data)
 
     def post(self, request):
-        username = request.data.get('username')
+        username = (request.data.get('username') or '').strip()
 
         if not username:
             return Response(
@@ -80,7 +111,14 @@ class ManagerGroupView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        manager_group = Group.objects.get(name='Manager')
+        manager_group, _ = Group.objects.get_or_create(name='Manager')
+
+        if manager_group.user_set.filter(id=user.id).exists():
+            return Response(
+                {'message': f'{username} is already a member of Manager group'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         manager_group.user_set.add(user)
 
         return Response(
@@ -89,7 +127,7 @@ class ManagerGroupView(APIView):
         )
 
     def delete(self, request):
-        username = request.data.get('username')
+        username = (request.data.get('username') or '').strip()
 
         if not username:
             return Response(
@@ -105,11 +143,23 @@ class ManagerGroupView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        manager_group = Group.objects.get(name='Manager')
+        manager_group, _ = Group.objects.get_or_create(name='Manager')
 
         if not manager_group.user_set.filter(id=user.id).exists():
             return Response(
                 {'message': 'User is not a member of Manager group'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if manager_group.user_set.count() <= 1:
+            return Response(
+                {'message': 'Cannot remove the last remaining manager.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        if user.id == request.user.id and not request.user.is_superuser:
+            return Response(
+                {'message': 'You cannot remove your own Manager access.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -123,17 +173,19 @@ class ManagerGroupView(APIView):
 
 class DeliveryCrewGroupView(APIView):
 
-    permission_classes = [IsManager]
+    permission_classes = [IsManagerOrAdmin]
 
     def get(self, request):
-        delivery_crew = User.objects.filter(groups__name='Delivery Crew')
+        delivery_crew = User.objects.filter(
+            groups__name='Delivery Crew'
+        ).order_by('id')
 
         serializer = UserSerializer(delivery_crew, many=True)
 
         return Response(serializer.data)
 
     def post(self, request):
-        username = request.data.get('username')
+        username = (request.data.get('username') or '').strip()
 
         if not username:
             return Response(
@@ -149,7 +201,14 @@ class DeliveryCrewGroupView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        delivery_group = Group.objects.get(name='Delivery Crew')
+        delivery_group, _ = Group.objects.get_or_create(name='Delivery Crew')
+
+        if delivery_group.user_set.filter(id=user.id).exists():
+            return Response(
+                {'message': f'{username} is already a member of Delivery Crew group'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         delivery_group.user_set.add(user)
 
         return Response(
@@ -158,7 +217,7 @@ class DeliveryCrewGroupView(APIView):
         )
 
     def delete(self, request):
-        username = request.data.get('username')
+        username = (request.data.get('username') or '').strip()
 
         if not username:
             return Response(
@@ -174,7 +233,7 @@ class DeliveryCrewGroupView(APIView):
                 status=status.HTTP_404_NOT_FOUND
             )
 
-        delivery_group = Group.objects.get(name='Delivery Crew')
+        delivery_group, _ = Group.objects.get_or_create(name='Delivery Crew')
 
         if not delivery_group.user_set.filter(id=user.id).exists():
             return Response(
@@ -188,6 +247,13 @@ class DeliveryCrewGroupView(APIView):
             {'message': f'{username} removed from Delivery Crew group'},
             status=status.HTTP_200_OK
         )
+
+
+class ManagerUsersListView(generics.ListAPIView):
+    queryset = User.objects.prefetch_related('groups').order_by('id')
+    serializer_class = ManagerUserListSerializer
+    permission_classes = [IsManagerOrAdmin]
+    search_fields = ['username', 'first_name', 'last_name', 'email']
 
 
 class CartView(generics.ListCreateAPIView):
@@ -273,7 +339,7 @@ class OrdersView(generics.ListCreateAPIView):
     def get_queryset(self):
         user = self.request.user
         base_qs = (
-            Order.objects.select_related('delivery_crew')
+            Order.objects.select_related('user', 'delivery_crew')
             .prefetch_related('items__menuitem__category')
             .order_by('-id')
         )
@@ -293,18 +359,6 @@ class OrdersView(generics.ListCreateAPIView):
         delivery_serializer = OrderDeliveryInputSerializer(data=request.data)
         delivery_serializer.is_valid(raise_exception=True)
         delivery_data = delivery_serializer.validated_data
-
-        # Retrieve the authenticated customer's cart
-        cart_items = Cart.objects.filter(
-            user=request.user
-        ).select_related('menuitem')
-
-        # Check whether the cart is empty
-        if not cart_items.exists():
-            return Response(
-                {'message': 'Your cart is empty.'},
-                status=status.HTTP_400_BAD_REQUEST
-            )
 
         profile = CustomerProfile.objects.filter(user=request.user).first()
         default_full_name = (
@@ -342,8 +396,44 @@ class OrdersView(generics.ListCreateAPIView):
             delivery_postal_code = profile.postal_code if profile else ''
             delivery_instructions = ''
 
-        # Ensure all order creation operations succeed together
+        # Validate live database cart & menu availability atomically with order creation
         with transaction.atomic():
+            cart_qs = (
+                Cart.objects.filter(user=request.user)
+                .select_related('menuitem')
+                .order_by('id')
+            )
+            cart_items = list(cart_qs)
+
+            # Check whether the cart is empty
+            if not cart_items:
+                return Response(
+                    {'message': 'Your cart is empty.'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+
+            # Reject checkout if any menu item in the cart is currently unavailable
+            unavailable_items = [
+                {
+                    'cart_item_id': item.id,
+                    'menuitem_id': item.menuitem_id,
+                    'title': item.menuitem.title,
+                }
+                for item in cart_items
+                if not item.menuitem.available
+            ]
+            if unavailable_items:
+                item_titles = ', '.join(entry['title'] for entry in unavailable_items)
+                return Response(
+                    {
+                        'message': (
+                            'Unable to place order because the following item(s) are currently unavailable: '
+                            f'{item_titles}. Please remove them from your cart before checking out.'
+                        ),
+                        'unavailable_items': unavailable_items,
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             # Calculate the total order amount
             total = sum(item.price for item in cart_items)
@@ -373,7 +463,7 @@ class OrdersView(generics.ListCreateAPIView):
                 )
 
             # Clear the customer's cart
-            cart_items.delete()
+            cart_qs.delete()
 
         # Return the created order
         serializer = OrderSerializer(order, context={'request': request})
@@ -391,7 +481,7 @@ class SingleOrderView(generics.RetrieveUpdateDestroyAPIView):
     # controls which order a user can access
     def get_queryset(self):
         user = self.request.user
-        base_qs = Order.objects.select_related('delivery_crew').prefetch_related(
+        base_qs = Order.objects.select_related('user', 'delivery_crew').prefetch_related(
             'items__menuitem__category'
         )
 
@@ -425,17 +515,20 @@ class SingleOrderView(generics.RetrieveUpdateDestroyAPIView):
         user = self.request.user
 
         if (
-            not user.is_superuser
+            self.request.method in ['PUT', 'PATCH']
+            and not user.is_superuser
             and not user.groups.filter(name='Manager').exists()
             and user.groups.filter(name='Delivery Crew').exists()
-            ):
+        ):
             return DeliveryCrewOrderSerializer
 
-        return OrderSerializer  
+        return OrderSerializer
 
 
 class CategoriesView(generics.ListCreateAPIView):
-    queryset = Category.objects.all()
+    queryset = Category.objects.annotate(
+        menu_item_count_val=Count('menuitem')
+    ).order_by('id')
     serializer_class = CategorySerializer
 
     def get_permissions(self):
@@ -447,6 +540,43 @@ class CategoriesView(generics.ListCreateAPIView):
             permission_classes = [AllowAny]
 
         return [permission() for permission in permission_classes]
+
+
+class SingleCategoryView(generics.RetrieveUpdateDestroyAPIView):
+    queryset = Category.objects.annotate(
+        menu_item_count_val=Count('menuitem')
+    ).order_by('id')
+    serializer_class = CategorySerializer
+
+    def get_permissions(self):
+        if self.request.method == 'GET':
+            permission_classes = [AllowAny]
+        else:
+            permission_classes = [IsManagerOrAdmin]
+
+        return [permission() for permission in permission_classes]
+
+    def destroy(self, request, *args, **kwargs):
+        instance = self.get_object()
+        if instance.menuitem_set.exists():
+            return Response(
+                {
+                    'message': 'Cannot delete this category while menu items are assigned to it.'
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            self.perform_destroy(instance)
+        except ProtectedError:
+            return Response(
+                {
+                    'message': 'Cannot delete this category while menu items are assigned to it.'
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class CustomerProfileView(generics.RetrieveUpdateAPIView):
