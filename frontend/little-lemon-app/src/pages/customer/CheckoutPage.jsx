@@ -4,6 +4,7 @@ import { OrderSummaryPanel } from '../../components/domain'
 import { Badge, Button, Card, Icon, InputField } from '../../components/ui'
 import { roundCurrency, useAuth, useCart, useOrders } from '../../context'
 import { getCustomerProfile, hasSavedDeliveryAddress } from '../../services'
+import { formatLKR } from '../../utils/currency'
 
 const PHONE_PATTERN = /^[+\d\s().-]+$/
 const POSTAL_PATTERN = /^[A-Za-z0-9\s-]{3,20}$/
@@ -23,7 +24,6 @@ export function CheckoutPage() {
     itemCount,
     subtotal,
     deliveryFee,
-    estimatedTax,
     total,
     isLoading: isCartLoading,
     refreshCart,
@@ -105,6 +105,11 @@ export function CheckoutPage() {
 
   const hasSavedAddress = hasSavedDeliveryAddress(savedProfile)
   const usingSavedAddress = hasSavedAddress && addressMode === 'saved'
+  const unavailableItems = useMemo(
+    () => items.filter((item) => item.available === false),
+    [items]
+  )
+  const hasUnavailableItems = unavailableItems.length > 0
 
   const summaryItems = useMemo(
     () =>
@@ -113,7 +118,11 @@ export function CheckoutPage() {
           item.addons && item.addons.length > 0
             ? item.addons.map((addon) => addon.label).join(', ')
             : ''
-        const subtitle = [addonsText, item.note].filter(Boolean).join(' · ')
+        const unavailableText =
+          item.available === false ? 'Currently unavailable — remove from cart' : ''
+        const subtitle = [unavailableText, addonsText, item.note]
+          .filter(Boolean)
+          .join(' · ')
 
         return {
           id: item.cartItemId,
@@ -132,9 +141,8 @@ export function CheckoutPage() {
         value: subtotal,
       },
       { label: 'Delivery Fee (Est.)', value: deliveryFee },
-      { label: 'Estimated Tax', value: estimatedTax },
     ],
-    [itemCount, subtotal, deliveryFee, estimatedTax]
+    [itemCount, subtotal, deliveryFee]
   )
 
   const clearFieldError = (field) => {
@@ -235,6 +243,15 @@ export function CheckoutPage() {
       return
     }
 
+    if (hasUnavailableItems) {
+      setFormError(
+        `Please remove unavailable item(s) from your cart before checking out: ${unavailableItems
+          .map((item) => item.title)
+          .join(', ')}.`
+      )
+      return
+    }
+
     const validationErrors = validate()
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
@@ -292,6 +309,9 @@ export function CheckoutPage() {
         Object.values(fieldErrors)[0] ||
         'Unable to submit your order right now. Please try again.'
       setFormError(message)
+      if (Array.isArray(responseData?.unavailable_items) && responseData.unavailable_items.length > 0) {
+        await refreshCart()
+      }
       setIsSubmitting(false)
       submittingRef.current = false
     }
@@ -349,6 +369,29 @@ export function CheckoutPage() {
 
   return (
     <div className="flex flex-col gap-8">
+      {hasUnavailableItems ? (
+        <div
+          role="alert"
+          className="rounded bg-error-container border border-error/30 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3 text-error"
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <Icon name="warning" className="text-title-md shrink-0 mt-0.5" />
+            <div className="font-body text-body-sm">
+              <p className="font-semibold">
+                Checkout is blocked because your cart contains unavailable item(s):
+              </p>
+              <p className="mt-0.5">
+                {unavailableItems.map((item) => item.title).join(', ')}. Please return
+                to your cart and remove them before placing your order.
+              </p>
+            </div>
+          </div>
+          <Button to="/cart" variant="outline" size="sm">
+            <span>Review Cart</span>
+          </Button>
+        </div>
+      ) : null}
+
       <form
         onSubmit={handlePlaceOrder}
         noValidate
@@ -578,7 +621,7 @@ export function CheckoutPage() {
                 <p className="font-body text-body-sm text-on-surface-variant">
                   No card details are collected here. Placing your order submits your
                   cart and delivery details directly to Little Lemon and records your
-                  order total (${subtotal.toFixed(2)} items subtotal).
+                  final order total ({formatLKR(total)}, including delivery fee).
                 </p>
               </div>
             </div>
@@ -594,19 +637,21 @@ export function CheckoutPage() {
             breakdown={summaryBreakdown}
             totalLabel="Estimated Total"
             totalAmount={total}
-            footerNote={`Backend order total recorded at submission: $${subtotal.toFixed(2)}.`}
+            footerNote={`Final order total including delivery fee: ${formatLKR(total)}.`}
             action={
               <Button
                 type="submit"
                 variant="primary"
                 size="lg"
                 fullWidth
-                disabled={isSubmitting}
+                disabled={isSubmitting || hasUnavailableItems}
               >
                 <span>
                   {isSubmitting
                     ? 'Placing Order...'
-                    : `Place Order · $${subtotal.toFixed(2)}`}
+                    : hasUnavailableItems
+                      ? 'Remove Unavailable Items to Order'
+                      : `Place Order · ${formatLKR(total)}`}
                 </span>
               </Button>
             }

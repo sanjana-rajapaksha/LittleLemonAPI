@@ -8,46 +8,8 @@ import {
   SelectField,
   TextareaField,
 } from '../../../components/ui'
-import { MENU_CATEGORIES } from '../../../data'
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
-
-const CATEGORY_METADATA = {
-  starters: {
-    id: 1,
-    slug: 'starters',
-    title: 'Starters',
-    menuSection: 'Starters & Salads',
-  },
-  mains: {
-    id: 2,
-    slug: 'mains',
-    title: 'Mains',
-    menuSection: 'Mains & Desserts',
-  },
-  salads: {
-    id: 3,
-    slug: 'salads',
-    title: 'Salads',
-    menuSection: 'Starters & Salads',
-  },
-  desserts: {
-    id: 4,
-    slug: 'desserts',
-    title: 'Desserts',
-    menuSection: 'Mains & Desserts',
-  },
-}
-
-const SELECTABLE_CATEGORIES = MENU_CATEGORIES.filter((cat) => cat.slug !== 'all')
-
-function extractCategorySlug(category) {
-  if (!category) {
-    return 'mains'
-  }
-  const rawSlug = typeof category === 'string' ? category.toLowerCase() : category.slug
-  return CATEGORY_METADATA[rawSlug] ? rawSlug : 'mains'
-}
 
 function buildShortDescription(description, initialValues, mode) {
   if (
@@ -68,21 +30,27 @@ function buildShortDescription(description, initialValues, mode) {
 
 /**
  * Reusable Manager form for creating or editing a Little Lemon menu item.
- * Mirrors `manager_create_edit_menu_item/code.html` with client-side validation
- * and local image preview without backend upload calls.
+ * Uses live Django categories (by category_id) and submits actual image files
+ * via multipart/form-data.
  */
 export function MenuItemForm({
   mode = 'create',
+  categories = [],
   initialValues = null,
   onSubmit,
+  isSubmitting = false,
+  submitError = '',
+  serverErrors = {},
   cancelTo = '/manager/menu',
 }) {
   const isEdit = mode === 'edit'
   const fileInputRef = useRef(null)
 
   const [title, setTitle] = useState(initialValues?.title ?? '')
-  const [categorySlug, setCategorySlug] = useState(
-    isEdit ? extractCategorySlug(initialValues?.category) : 'mains'
+  const [categoryId, setCategoryId] = useState(
+    isEdit && initialValues?.category?.id != null
+      ? String(initialValues.category.id)
+      : ''
   )
   const [price, setPrice] = useState(
     isEdit && initialValues?.price !== undefined && initialValues?.price !== null
@@ -96,7 +64,8 @@ export function MenuItemForm({
   )
   const [dietaryTag, setDietaryTag] = useState(initialValues?.dietaryTag ?? '')
   const [description, setDescription] = useState(initialValues?.description ?? '')
-  const [image, setImage] = useState(initialValues?.image ?? '')
+  const [imagePreview, setImagePreview] = useState(initialValues?.image ?? '')
+  const [imageFile, setImageFile] = useState(null)
   const [imageFileName, setImageFileName] = useState('')
   const [featured, setFeatured] = useState(isEdit ? Boolean(initialValues?.featured) : false)
   const [available, setAvailable] = useState(
@@ -104,10 +73,18 @@ export function MenuItemForm({
   )
   const [errors, setErrors] = useState({})
 
-  const categoryOptions = SELECTABLE_CATEGORIES.map((category) => ({
-    value: category.slug,
-    label: category.title,
-  }))
+  const effectiveCategoryId =
+    categoryId || (categories[0]?.id != null ? String(categories[0].id) : '')
+
+  const categoryOptions =
+    categories.length > 0
+      ? categories.map((category) => ({
+          value: String(category.id),
+          label: category.title,
+        }))
+      : [{ value: '', label: 'Loading categories...' }]
+
+  const mergedErrors = { ...serverErrors, ...errors }
 
   const clearFieldError = (field) => {
     setErrors((prev) => {
@@ -151,7 +128,8 @@ export function MenuItemForm({
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setImage(reader.result)
+        setImagePreview(reader.result)
+        setImageFile(file)
         setImageFileName(file.name)
         clearFieldError('image')
       }
@@ -178,15 +156,22 @@ export function MenuItemForm({
       nextErrors.title = 'Dish title must be at least 2 characters.'
     }
 
-    if (!CATEGORY_METADATA[categorySlug]) {
-      nextErrors.categorySlug = 'Please select a valid category.'
+    if (
+      !effectiveCategoryId ||
+      !categories.some((cat) => String(cat.id) === String(effectiveCategoryId))
+    ) {
+      nextErrors.categoryId = 'Please select a valid category.'
     }
 
     if (!trimmedPrice) {
       nextErrors.price = 'Price is required.'
     } else {
       const parsedPrice = Number(trimmedPrice)
-      if (!/^\d+(\.\d{1,2})?$/.test(trimmedPrice) || !Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      if (
+        !/^\d+(\.\d{1,2})?$/.test(trimmedPrice) ||
+        !Number.isFinite(parsedPrice) ||
+        parsedPrice <= 0
+      ) {
         nextErrors.price = 'Enter a valid price greater than 0.'
       }
     }
@@ -208,6 +193,10 @@ export function MenuItemForm({
   const handleSubmit = (event) => {
     event.preventDefault()
 
+    if (isSubmitting) {
+      return
+    }
+
     const validationErrors = validate()
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
@@ -218,25 +207,19 @@ export function MenuItemForm({
     const trimmedDescription = description.trim()
     const trimmedDietary = dietaryTag.trim()
     const parsedPrice = Math.round(Number(price.trim()) * 100) / 100
-    const parsedPrepTime = prepTime.trim() ? Number.parseInt(prepTime.trim(), 10) : undefined
-    const categoryMeta = CATEGORY_METADATA[categorySlug]
+    const parsedPrepTime = prepTime.trim() ? Number.parseInt(prepTime.trim(), 10) : null
     const shortDescription = buildShortDescription(trimmedDescription, initialValues, mode)
 
     const payload = {
       title: trimmedTitle,
-      category: {
-        id: categoryMeta.id,
-        slug: categoryMeta.slug,
-        title: categoryMeta.title,
-      },
-      menuSection: categoryMeta.menuSection,
+      categoryId: Number(effectiveCategoryId),
       price: parsedPrice,
       prepTime: parsedPrepTime,
       dietaryTag: trimmedDietary,
       description: trimmedDescription,
       shortDescription,
-      image: image || undefined,
-      imageAlt: image ? initialValues?.imageAlt || trimmedTitle : undefined,
+      imageFile: imageFile || undefined,
+      imageAlt: imageFile ? trimmedTitle : initialValues?.imageAlt || trimmedTitle,
       featured,
       available,
     }
@@ -252,6 +235,15 @@ export function MenuItemForm({
       onSubmit={handleSubmit}
       className="flex flex-col gap-6"
     >
+      {submitError ? (
+        <div
+          role="alert"
+          className="rounded border border-error/30 bg-error-container px-4 py-3 font-body text-body-sm text-error"
+        >
+          {submitError}
+        </div>
+      ) : null}
+
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <InputField
           id="menu-item-title"
@@ -262,20 +254,21 @@ export function MenuItemForm({
             setTitle(event.target.value)
             clearFieldError('title')
           }}
-          error={errors.title}
+          error={mergedErrors.title}
           required
         />
 
         <SelectField
           id="menu-item-category"
           label="Category"
-          value={categorySlug}
+          value={effectiveCategoryId}
           onChange={(event) => {
-            setCategorySlug(event.target.value)
-            clearFieldError('categorySlug')
+            setCategoryId(event.target.value)
+            clearFieldError('categoryId')
           }}
           options={categoryOptions}
-          error={errors.categorySlug}
+          disabled={categories.length === 0}
+          error={mergedErrors.categoryId}
           selectClassName="py-2.5"
         />
       </div>
@@ -283,16 +276,16 @@ export function MenuItemForm({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <InputField
           id="menu-item-price"
-          label="Price (USD)"
+          label="Price (LKR)"
           mono
           inputMode="decimal"
-          placeholder="e.g., 26.00"
+          placeholder="e.g., 1250"
           value={price}
           onChange={(event) => {
             setPrice(event.target.value)
             clearFieldError('price')
           }}
-          error={errors.price}
+          error={mergedErrors.price}
           required
         />
 
@@ -309,7 +302,7 @@ export function MenuItemForm({
             setPrepTime(event.target.value)
             clearFieldError('prepTime')
           }}
-          error={errors.prepTime}
+          error={mergedErrors.prepTime}
         />
 
         <InputField
@@ -331,15 +324,15 @@ export function MenuItemForm({
           setDescription(event.target.value)
           clearFieldError('description')
         }}
-        error={errors.description}
+        error={mergedErrors.description}
         required
       />
 
       {/* Dish Photography */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-6 pt-2">
-        {image ? (
+        {imagePreview ? (
           <img
-            src={image}
+            src={imagePreview}
             alt={initialValues?.imageAlt || title.trim() || 'Dish photo preview'}
             className="w-32 h-24 rounded object-cover border border-outline-variant shrink-0 bg-surface-container"
           />
@@ -370,21 +363,22 @@ export function MenuItemForm({
             variant="secondary"
             size="sm"
             onClick={handleImageButtonClick}
+            disabled={isSubmitting}
             leftIcon={<Icon name="upload" className="text-title-md" />}
             className="self-start"
           >
             {isEdit ? 'Replace Image' : 'Upload Image'}
           </Button>
 
-          {errors.image ? (
+          {mergedErrors.image ? (
             <span className="font-body text-body-sm text-error" role="alert">
-              {errors.image}
+              {mergedErrors.image}
             </span>
           ) : (
             <span className="font-body text-body-sm text-on-surface-variant">
               {imageFileName
-                ? `Selected preview: ${imageFileName} (local browser preview only).`
-                : 'Previewed locally in your browser. Accepts images up to 5 MB.'}
+                ? `Selected image: ${imageFileName} (will upload on save).`
+                : 'Uploads to Django media storage on save. Accepts images up to 5 MB.'}
             </span>
           )}
         </div>
@@ -412,8 +406,19 @@ export function MenuItemForm({
         <Button to={cancelTo} variant="outline" size="md">
           Cancel
         </Button>
-        <Button type="submit" variant="primary" size="md">
-          {isEdit ? 'Save Menu Item' : 'Create Menu Item'}
+        <Button
+          type="submit"
+          variant="primary"
+          size="md"
+          disabled={isSubmitting || categories.length === 0}
+        >
+          {isSubmitting
+            ? isEdit
+              ? 'Saving Menu Item...'
+              : 'Creating Menu Item...'
+            : isEdit
+              ? 'Save Menu Item'
+              : 'Create Menu Item'}
         </Button>
       </div>
     </Card>

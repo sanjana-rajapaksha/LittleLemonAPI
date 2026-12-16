@@ -11,7 +11,6 @@ export { useDelivery } from './useDelivery'
 export {
   CART_ACTIONS,
   DELIVERY_FEE,
-  TAX_RATE,
   calculateCartTotals,
   cartReducer,
   DEFAULT_CART_ITEMS,

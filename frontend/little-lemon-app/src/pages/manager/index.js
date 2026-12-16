@@ -1,5 +1,6 @@
 export { ManagerDashboardPage } from './ManagerDashboardPage'
 export { ManagerMenuPage } from './ManagerMenuPage'
+export { ManagerCategoriesPage } from './ManagerCategoriesPage'
 export { ManagerAddMenuItemPage } from './ManagerAddMenuItemPage'
 export { ManagerEditMenuItemPage } from './ManagerEditMenuItemPage'
 export { ManagerOrdersPage } from './ManagerOrdersPage'

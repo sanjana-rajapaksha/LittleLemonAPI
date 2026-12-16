@@ -5,11 +5,20 @@ from django.contrib.auth.models import User, Group
 from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, AllowAny
 
+from decimal import Decimal
 from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.db.models.deletion import ProtectedError
 from django.utils import timezone
-from .models import MenuItem, Cart, Order, OrderItem, Category, CustomerProfile
+from .models import (
+    Cart,
+    Category,
+    CustomerProfile,
+    MenuItem,
+    ORDER_DELIVERY_FEE,
+    Order,
+    OrderItem,
+)
 from .serializers import (
     CategorySerializer,
     CustomerProfileSerializer,
@@ -435,12 +444,18 @@ class OrdersView(generics.ListCreateAPIView):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            # Calculate the total order amount
-            total = sum(item.price for item in cart_items)
+            # Calculate authoritative subtotal, delivery fee, and final total (no tax)
+            subtotal = sum(
+                (item.menuitem.price * item.quantity for item in cart_items),
+                Decimal('0.00'),
+            )
+            delivery_fee = ORDER_DELIVERY_FEE
+            total = subtotal + delivery_fee
 
             # Create the order with an immutable delivery snapshot
             order = Order.objects.create(
                 user=request.user,
+                delivery_fee=delivery_fee,
                 total=total,
                 date=timezone.now().date(),
                 delivery_full_name=delivery_full_name,
@@ -452,14 +467,15 @@ class OrdersView(generics.ListCreateAPIView):
                 delivery_instructions=delivery_instructions,
             )
 
-            # Create order items from cart items
+            # Create order items from cart items using authoritative menu prices
             for item in cart_items:
+                unit_price = item.menuitem.price
                 OrderItem.objects.create(
                     order=order,
                     menuitem=item.menuitem,
                     quantity=item.quantity,
-                    unit_price=item.unit_price,
-                    price=item.price
+                    unit_price=unit_price,
+                    price=unit_price * item.quantity,
                 )
 
             # Clear the customer's cart

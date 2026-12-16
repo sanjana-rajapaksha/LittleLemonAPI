@@ -9,6 +9,8 @@ djoser = "*"
 django-filter = "*"
 django-cors-headers = "*"
 pillow = "*"
+psycopg = {extras = ["binary"], version = "*"}
+python-dotenv = "*"
 
 [dev-packages]
 

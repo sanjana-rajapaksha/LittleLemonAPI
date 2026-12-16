@@ -22,8 +22,20 @@ export {
   mapCustomerProfile,
   hasSavedDeliveryAddress,
 } from './profileService'
-export { getCategories } from './categoryService'
-export { getMenuItems, getMenuItemById, mapMenuItem } from './menuService'
+export {
+  getCategories,
+  createCategory,
+  updateCategory,
+  deleteCategory,
+} from './categoryService'
+export {
+  getMenuItems,
+  getMenuItemById,
+  createMenuItem,
+  updateMenuItem,
+  deleteMenuItem,
+  mapMenuItem,
+} from './menuService'
 export {
   getCartItems,
   addCartItem,
@@ -36,7 +48,20 @@ export {
   getOrders,
   getOrderById,
   createOrder,
+  updateOrderStatus,
+  getDeliveryCrewMembers,
+  assignOrderDeliveryCrew,
+  mapDeliveryCrewMember,
   mapOrder,
   mapOrderItem,
   formatOrderDate,
 } from './orderService'
+export {
+  getManagerUsers,
+  getManagerGroupUsers,
+  addUserToManagerGroup,
+  removeUserFromManagerGroup,
+  addUserToDeliveryCrewGroup,
+  removeUserFromDeliveryCrewGroup,
+  mapManagedUser,
+} from './userManagementService'

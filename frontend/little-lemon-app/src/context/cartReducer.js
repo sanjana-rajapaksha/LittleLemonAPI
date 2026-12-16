@@ -1,5 +1,4 @@
-export const DELIVERY_FEE = 3.5
-export const TAX_RATE = 0.09
+export const DELIVERY_FEE = 250
 
 export const CART_ACTIONS = {
   SET_ITEMS: 'SET_ITEMS',
@@ -37,14 +36,12 @@ export function calculateCartTotals(items = []) {
     items.reduce((sum, item) => sum + roundCurrency(item.price * item.quantity), 0)
   )
   const deliveryFee = itemCount > 0 ? DELIVERY_FEE : 0
-  const estimatedTax = itemCount > 0 ? roundCurrency(subtotal * TAX_RATE) : 0
-  const total = roundCurrency(subtotal + deliveryFee + estimatedTax)
+  const total = roundCurrency(subtotal + deliveryFee)
 
   return {
     itemCount,
     subtotal,
     deliveryFee,
-    estimatedTax,
     total,
   }
 }

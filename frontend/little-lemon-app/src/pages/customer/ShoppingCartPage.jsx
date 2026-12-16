@@ -1,7 +1,9 @@
+import { useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { OrderSummaryPanel, QuantityStepper } from '../../components/domain'
-import { Button, Card, Icon } from '../../components/ui'
+import { Badge, Button, Card, Icon } from '../../components/ui'
 import { roundCurrency, useCart } from '../../context'
+import { formatLKR } from '../../utils/currency'
 
 /**
  * Customer Shopping Cart page displaying cart items with customizations,
@@ -13,16 +15,23 @@ export function ShoppingCartPage() {
     itemCount,
     subtotal,
     deliveryFee,
-    estimatedTax,
     total,
     isLoading,
     isSyncing,
     error,
+    refreshCart,
     increaseQuantity,
     decreaseQuantity,
     removeItem,
     clearCart,
   } = useCart()
+
+  useEffect(() => {
+    refreshCart()
+  }, [refreshCart])
+
+  const unavailableItems = items.filter((item) => item.available === false)
+  const hasUnavailableItems = unavailableItems.length > 0
 
   const summaryBreakdown = [
     {
@@ -30,7 +39,6 @@ export function ShoppingCartPage() {
       value: subtotal,
     },
     { label: 'Delivery Fee', value: deliveryFee },
-    { label: 'Estimated Tax', value: estimatedTax },
   ]
 
   return (
@@ -53,6 +61,24 @@ export function ShoppingCartPage() {
           className="rounded bg-error-container border border-error/30 px-4 py-3 font-body text-body-sm text-error"
         >
           {error}
+        </div>
+      ) : null}
+
+      {hasUnavailableItems ? (
+        <div
+          role="alert"
+          className="rounded bg-error-container border border-error/30 px-4 py-3 flex items-start gap-2.5 text-error"
+        >
+          <Icon name="warning" className="text-title-md shrink-0 mt-0.5" />
+          <div className="font-body text-body-sm">
+            <p className="font-semibold">
+              Some items in your cart are currently unavailable:
+            </p>
+            <p className="mt-0.5">
+              {unavailableItems.map((item) => item.title).join(', ')}. Please remove
+              unavailable items before proceeding to checkout.
+            </p>
+          </div>
         </div>
       ) : null}
 
@@ -105,15 +131,19 @@ export function ShoppingCartPage() {
                   ? item.addons
                       .map(
                         (addon) =>
-                          `${addon.label} (+$${Number(addon.price || 0).toFixed(2)})`
+                          `${addon.label} (+${formatLKR(addon.price)})`
                       )
                       .join(', ')
                   : ''
 
+              const isItemUnavailable = item.available === false
+
               return (
                 <article
                   key={item.cartItemId}
-                  className="rounded-md bg-surface-container-lowest border border-outline-variant p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                  className={`rounded-md bg-surface-container-lowest border p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 ${
+                    isItemUnavailable ? 'border-error/40 bg-error-container/15' : 'border-outline-variant'
+                  }`}
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <Link to={`/menu/${item.menuItemId}`} className="shrink-0">
@@ -134,12 +164,25 @@ export function ShoppingCartPage() {
                     </Link>
 
                     <div className="flex flex-col gap-1 min-w-0">
-                      <Link
-                        to={`/menu/${item.menuItemId}`}
-                        className="font-title text-title-md text-on-surface hover:text-secondary transition-colors duration-state-change"
-                      >
-                        <h2>{item.title}</h2>
-                      </Link>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/menu/${item.menuItemId}`}
+                          className="font-title text-title-md text-on-surface hover:text-secondary transition-colors duration-state-change"
+                        >
+                          <h2>{item.title}</h2>
+                        </Link>
+                        {isItemUnavailable ? (
+                          <Badge variant="error" size="sm" isStatus>
+                            Currently Unavailable
+                          </Badge>
+                        ) : null}
+                      </div>
+
+                      {isItemUnavailable ? (
+                        <p className="font-body text-body-sm text-error">
+                          This dish is no longer available. Remove it to continue to checkout.
+                        </p>
+                      ) : null}
 
                       {addonsText ? (
                         <p className="font-body text-body-sm text-on-surface-variant">
@@ -154,7 +197,7 @@ export function ShoppingCartPage() {
                       ) : null}
 
                       <span className="font-mono text-mono-md text-primary tabular-nums">
-                        ${Number(item.price).toFixed(2)} each
+                        {formatLKR(item.price)} each
                       </span>
                     </div>
                   </div>
@@ -164,13 +207,14 @@ export function ShoppingCartPage() {
                       size="sm"
                       min={1}
                       value={item.quantity}
+                      disabled={isItemUnavailable || isSyncing}
                       itemName={item.title}
                       onDecrement={() => decreaseQuantity(item.cartItemId)}
                       onIncrement={() => increaseQuantity(item.cartItemId)}
                     />
 
-                    <span className="font-mono text-title-md text-on-surface tabular-nums w-20 text-right">
-                      ${lineTotal.toFixed(2)}
+                    <span className="font-mono text-title-md text-on-surface tabular-nums min-w-[6rem] text-right">
+                      {formatLKR(lineTotal)}
                     </span>
 
                     <button
@@ -210,15 +254,27 @@ export function ShoppingCartPage() {
               totalAmount={total}
               footerNote="Estimated delivery in 25–35 minutes"
               action={
-                <Button
-                  to="/checkout"
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  rightIcon="arrow_forward"
-                >
-                  <span>Proceed to Checkout</span>
-                </Button>
+                hasUnavailableItems ? (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    disabled
+                  >
+                    <span>Remove Unavailable Items to Checkout</span>
+                  </Button>
+                ) : (
+                  <Button
+                    to="/checkout"
+                    variant="primary"
+                    size="lg"
+                    fullWidth
+                    rightIcon="arrow_forward"
+                  >
+                    <span>Proceed to Checkout</span>
+                  </Button>
+                )
               }
             />
           </div>

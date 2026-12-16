@@ -1,5 +1,8 @@
+from decimal import Decimal
 from django.db import models
 from django.contrib.auth.models import User
+
+ORDER_DELIVERY_FEE = Decimal('250.00')
 
 
 # Create your models here.
@@ -14,7 +17,7 @@ class Category(models.Model):
 
 class MenuItem(models.Model):
     title = models.CharField(max_length=255, db_index=True)
-    price = models.DecimalField(max_digits=6, decimal_places=2, db_index=True)
+    price = models.DecimalField(max_digits=10, decimal_places=2, db_index=True)
     featured = models.BooleanField(default=False, db_index=True)
     category = models.ForeignKey(Category, on_delete=models.PROTECT)
 
@@ -28,7 +31,6 @@ class MenuItem(models.Model):
     slug = models.SlugField(max_length=255, unique=True)
     image_alt = models.CharField(max_length=255, blank=True)
     portion = models.CharField(max_length=100, blank=True)
-    calories = models.PositiveIntegerField(null=True, blank=True)
 
     def __str__(self):
         return self.title
@@ -39,8 +41,8 @@ class Cart(models.Model):
     user = models.ForeignKey(User,on_delete=models.CASCADE)
     menuitem = models.ForeignKey(MenuItem,on_delete=models.CASCADE)
     quantity = models.SmallIntegerField()
-    unit_price = models.DecimalField(max_digits=6,decimal_places=2)
-    price = models.DecimalField(max_digits=6,decimal_places=2)   
+    unit_price = models.DecimalField(max_digits=10,decimal_places=2)
+    price = models.DecimalField(max_digits=10,decimal_places=2)   
 
     class Meta:
         unique_together = ('menuitem','user') 
@@ -53,7 +55,8 @@ class Order(models.Model):
     user = models.ForeignKey(User,on_delete=models.CASCADE)
     delivery_crew = models.ForeignKey(User,on_delete=models.SET_NULL,null=True,related_name="delivery_crew")
     status = models.BooleanField(db_index=True,default=0)
-    total = models.DecimalField(max_digits=6,decimal_places=2)
+    delivery_fee = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'))
+    total = models.DecimalField(max_digits=10,decimal_places=2)
     date = models.DateField(db_index=True)
     delivery_full_name = models.CharField(max_length=255, blank=True, default='')
     delivery_phone = models.CharField(max_length=20, blank=True, default='')
@@ -88,8 +91,8 @@ class OrderItem(models.Model):
     order = models.ForeignKey(Order,on_delete=models.CASCADE,related_name='items')
     menuitem = models.ForeignKey(MenuItem,on_delete=models.PROTECT)
     quantity = models.SmallIntegerField()
-    unit_price = models.DecimalField(max_digits=6,decimal_places=2)
-    price = models.DecimalField(max_digits=6,decimal_places=2)
+    unit_price = models.DecimalField(max_digits=10,decimal_places=2)
+    price = models.DecimalField(max_digits=10,decimal_places=2)
 
     class Meta:
         unique_together = ('order','menuitem')

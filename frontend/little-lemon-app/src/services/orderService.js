@@ -158,7 +158,8 @@ export const mapOrder = (apiOrder) => {
   const subtotal = roundMoney(
     items.reduce((sum, item) => sum + item.lineTotal, 0)
   )
-  const total = roundMoney(Number(apiOrder?.total ?? subtotal))
+  const deliveryFee = roundMoney(Number(apiOrder?.delivery_fee ?? 0))
+  const total = roundMoney(Number(apiOrder?.total ?? subtotal + deliveryFee))
   const formattedDate = formatOrderDate(apiOrder?.date)
   const isDelivered = Boolean(apiOrder?.status)
   const hasCrew = Boolean(apiOrder?.delivery_crew)
@@ -167,7 +168,7 @@ export const mapOrder = (apiOrder) => {
     ? 'Delivered'
     : hasCrew
       ? 'Out for Delivery'
-      : 'In Progress'
+      : 'Preparing'
   const statusVariant = isDelivered ? 'success' : hasCrew ? 'info' : 'warning'
 
   const hasDeliverySnapshot = Boolean(
@@ -191,28 +192,50 @@ export const mapOrder = (apiOrder) => {
       }
     : null
 
+  const formattedAddress = deliveryAddress
+    ? [
+        deliveryAddress.street,
+        deliveryAddress.addressLine2,
+        deliveryAddress.cityStateZip,
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : ''
+
+  const customerUsername = apiOrder?.customer_username || ''
+  const customerName =
+    apiOrder?.customer_name ||
+    apiOrder?.delivery_full_name ||
+    customerUsername ||
+    (apiOrder?.user ? `Customer #${apiOrder.user}` : 'Customer')
+
   return {
     id: apiOrder.id,
     orderCode: `#${apiOrder.id}`,
     userId: apiOrder.user,
+    customerUsername,
+    customerName,
     deliveryCrewId: apiOrder.delivery_crew ?? null,
-    driverName: apiOrder.delivery_crew_username || null,
+    driverName:
+      apiOrder.delivery_crew_name || apiOrder.delivery_crew_username || null,
+    crewName:
+      apiOrder.delivery_crew_name || apiOrder.delivery_crew_username || null,
     rawStatus: isDelivered,
     status,
     statusVariant,
     rawDate: apiOrder.date || '',
     date: formattedDate,
+    time: formattedDate,
     placedAt: formattedDate,
     placedDetail: formattedDate ? `Placed on ${formattedDate}` : 'Order placed',
     items,
     itemCount,
     itemsSummary,
     subtotal,
-    deliveryFee: 0,
-    estimatedTax: 0,
-    tax: 0,
+    deliveryFee,
     total,
     deliveryAddress,
+    address: formattedAddress,
     progressSteps: buildProgressSteps(apiOrder, formattedDate),
   }
 }
@@ -251,5 +274,55 @@ export const createOrder = async (deliveryPayload) => {
     : undefined
 
   const response = await apiClient.post('/orders', body)
+  return mapOrder(response.data)
+}
+
+export const updateOrderStatus = async (id, delivered) => {
+  const response = await apiClient.patch(`/orders/${id}`, {
+    status: Boolean(delivered),
+  })
+  const data = response.data
+  if (data && data.id !== undefined) {
+    return mapOrder(data)
+  }
+  const isDelivered = Boolean(data?.status)
+  return {
+    id: Number(id) || id,
+    rawStatus: isDelivered,
+    status: isDelivered ? 'Delivered' : 'Out for Delivery',
+    isPartial: true,
+  }
+}
+
+export const mapDeliveryCrewMember = (member) => {
+  const firstName = String(member?.first_name || '').trim()
+  const lastName = String(member?.last_name || '').trim()
+  const fullName = [firstName, lastName].filter(Boolean).join(' ')
+
+  return {
+    id: member.id,
+    username: member.username || '',
+    email: member.email || '',
+    firstName,
+    lastName,
+    name: fullName || member.username || `Crew #${member.id}`,
+  }
+}
+
+export const getDeliveryCrewMembers = async () => {
+  const response = await apiClient.get('/groups/delivery-crew/users')
+  const data = response.data
+  const rawList = Array.isArray(data) ? data : data?.results || []
+  return rawList.map(mapDeliveryCrewMember)
+}
+
+export const assignOrderDeliveryCrew = async (orderId, deliveryCrewId) => {
+  const payload = {
+    delivery_crew:
+      deliveryCrewId !== null && deliveryCrewId !== undefined && deliveryCrewId !== ''
+        ? Number(deliveryCrewId)
+        : null,
+  }
+  const response = await apiClient.patch(`/orders/${orderId}`, payload)
   return mapOrder(response.data)
 }

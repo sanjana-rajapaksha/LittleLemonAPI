@@ -9,6 +9,7 @@ export function QuantityStepper({
   onDecrement,
   min = 1,
   max,
+  disabled = false,
   size = 'sm',
   itemName = 'item',
   className = '',
@@ -32,7 +33,7 @@ export function QuantityStepper({
       <button
         type="button"
         onClick={onDecrement}
-        disabled={isAtMin}
+        disabled={disabled || isAtMin}
         aria-label={`Decrease quantity of ${itemName}`}
         className={`${buttonSizeClass} flex items-center justify-center rounded hover:bg-surface-container-low text-on-surface disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors duration-state-change`}
       >
@@ -44,7 +45,7 @@ export function QuantityStepper({
       <button
         type="button"
         onClick={onIncrement}
-        disabled={isAtMax}
+        disabled={disabled || isAtMax}
         aria-label={`Increase quantity of ${itemName}`}
         className={`${buttonSizeClass} flex items-center justify-center rounded hover:bg-surface-container-low text-on-surface disabled:opacity-40 disabled:pointer-events-none cursor-pointer transition-colors duration-state-change`}
       >

@@ -19,6 +19,17 @@ const SORT_OPTIONS = [
   { value: 'prep-asc', label: 'Prep Time: Fastest' },
 ]
 
+const PREFERRED_CATEGORY_ORDER = [
+  'rice-biryani',
+  'rice-curry',
+  'kottu',
+  'noodles-pasta',
+  'short-eats',
+  'burgers-sandwiches',
+  'desserts',
+  'beverages',
+]
+
 // const SECTION_ORDER = ['Starters & Salads', 'Mains & Desserts']
 
 /**
@@ -80,20 +91,44 @@ export function CustomerMenuPage() {
     }
   }, [])
 
-const categoryOptions = useMemo(
-  () => [
-    { value: 'all', label: 'All Dishes' },
-    ...categories.map((category) => ({
-      value: category.slug,
-      label: category.title,
-    })),
-  ],
-  [categories]
-)
+  const activeCategoriesList = useMemo(() => {
+    const availableSlugs = new Set(
+      menuItems
+        .filter((item) => item.available && item.category?.slug)
+        .map((item) => item.category.slug)
+    )
+
+    return categories
+      .filter((category) => availableSlugs.has(category.slug))
+      .sort((a, b) => {
+        const idxA = PREFERRED_CATEGORY_ORDER.indexOf(a.slug)
+        const idxB = PREFERRED_CATEGORY_ORDER.indexOf(b.slug)
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB
+        if (idxA !== -1) return -1
+        if (idxB !== -1) return 1
+        return a.title.localeCompare(b.title)
+      })
+  }, [categories, menuItems])
+
+  const categoryOptions = useMemo(
+    () => [
+      { value: 'all', label: 'All Dishes' },
+      ...activeCategoriesList.map((category) => ({
+        value: category.slug,
+        label: category.title,
+      })),
+    ],
+    [activeCategoriesList]
+  )
 
   const dietaryOptions = useMemo(() => {
     const tags = Array.from(
-      new Set(menuItems.map((item) => item.dietaryTag).filter(Boolean))
+      new Set(
+        menuItems
+          .filter((item) => item.available)
+          .map((item) => item.dietaryTag)
+          .filter(Boolean)
+      )
     )
     return [
       { value: 'all', label: 'All Dietary' },
@@ -147,14 +182,14 @@ const categoryOptions = useMemo(
   const groupedSections = useMemo(() => {
     if (filteredAndSortedItems.length === 0) return []
 
-    const activeCategories =
+    const visibleCategories =
       selectedCategory === 'all'
-        ? categories
-        : categories.filter(
+        ? activeCategoriesList
+        : activeCategoriesList.filter(
             (category) => category.slug === selectedCategory
           )
 
-    return activeCategories
+    return visibleCategories
       .map((category) => ({
         title: category.title,
         dishes: filteredAndSortedItems.filter(
@@ -162,7 +197,7 @@ const categoryOptions = useMemo(
         ),
       }))
       .filter((group) => group.dishes.length > 0)
-  }, [filteredAndSortedItems, selectedCategory, categories])
+  }, [filteredAndSortedItems, selectedCategory, activeCategoriesList])
 
   const handleQuickAdd = async (dish) => {
     try {
@@ -212,7 +247,7 @@ const categoryOptions = useMemo(
     <>
       <PageHeader
         title="Our Menu"
-        subtitle="Freshly prepared Mediterranean starters, wood-fired mains, and house-made pastries."
+        subtitle="Freshly prepared Sri Lankan biryanis, rice & curry, sizzling kottu, short eats, desserts, and chilled beverages."
       />
 
       {/* Search, Filter & Sort Controls */}
@@ -288,8 +323,8 @@ const categoryOptions = useMemo(
       </div>
 
       {/* Menu Grid + Sticky Live Order Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        <div className="lg:col-span-8 flex flex-col gap-8">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_380px] gap-6 xl:gap-8 items-start">
+        <div className="min-w-0 flex flex-col gap-8">
           {isLoading ? (
             <Card padding="lg" className="flex flex-col items-start gap-2">
               <h2 className="font-headline text-headline-md text-on-surface">
@@ -336,7 +371,7 @@ const categoryOptions = useMemo(
             groupedSections.map((group) => (
               <section key={group.title} className="flex flex-col gap-4">
                 <SectionHeader title={group.title} size="md" bordered />
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 xl:gap-5 items-stretch">
                   {group.dishes.map((dish) => (
                     <DishCard
                       key={dish.id}
@@ -357,7 +392,7 @@ const categoryOptions = useMemo(
           )}
         </div>
 
-        <div className="lg:col-span-4">
+        <div className="min-w-0 lg:sticky lg:top-24">
           <OrderSummaryPanel
             title="Your Order"
             sticky
@@ -368,7 +403,7 @@ const categoryOptions = useMemo(
             totalAmount={menuOrderTotal}
             footerNote={
               items.length > 0
-                ? 'Estimated tax calculated at checkout.'
+                ? 'Delivery fee included in order total.'
                 : 'Add dishes from the menu to start your order.'
             }
             action={

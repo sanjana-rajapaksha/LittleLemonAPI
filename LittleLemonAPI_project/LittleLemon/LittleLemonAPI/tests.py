@@ -1256,7 +1256,8 @@ class DeliveryCrewOrderAPITests(APITestCase):
         self.assertEqual(detail['delivery_city'], 'Chicago')
         self.assertEqual(detail['delivery_postal_code'], '60607')
         self.assertEqual(detail['delivery_instructions'], 'Ring buzzer #402')
-        self.assertEqual(detail['total'], '52.00')
+        self.assertEqual(detail['delivery_fee'], '250.00')
+        self.assertEqual(detail['total'], '302.00')
         self.assertFalse(detail['status'])
         self.assertEqual(len(detail['items']), 1)
         self.assertEqual(detail['items'][0]['menuitem_details']['title'], 'Grilled Branzino')
@@ -1421,6 +1422,10 @@ class MenuItemHistoricalOrderIntegrityTests(APITestCase):
         mgr_token = self._login('bug001_manager')
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {mgr_token}')
 
+        detail_resp = self.client.get(f'/api/menu-items/{self.unused_dish.id}')
+        self.assertEqual(detail_resp.status_code, 200)
+        self.assertNotIn('calories', detail_resp.data)
+
         resp = self.client.delete(f'/api/menu-items/{self.unused_dish.id}')
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(MenuItem.objects.filter(id=self.unused_dish.id).exists())
@@ -1441,7 +1446,8 @@ class MenuItemHistoricalOrderIntegrityTests(APITestCase):
         order_resp = self.client.post('/api/orders', {}, format='json')
         self.assertEqual(order_resp.status_code, 201)
         order_id = order_resp.data['id']
-        self.assertEqual(Decimal(order_resp.data['total']), Decimal('48.00'))
+        self.assertEqual(Decimal(order_resp.data['delivery_fee']), Decimal('250.00'))
+        self.assertEqual(Decimal(order_resp.data['total']), Decimal('298.00'))
 
         # Manager attempts to delete referenced MenuItem -> blocked with 400
         self.client.credentials(HTTP_AUTHORIZATION=f'Token {mgr_token}')
@@ -1464,12 +1470,13 @@ class MenuItemHistoricalOrderIntegrityTests(APITestCase):
         self.assertEqual(order_items[0].price, Decimal('48.00'))
 
         order = Order.objects.get(id=order_id)
-        self.assertEqual(order.total, Decimal('48.00'))
+        self.assertEqual(order.delivery_fee, Decimal('250.00'))
+        self.assertEqual(order.total, Decimal('298.00'))
 
         # Order details API still returns the original item details and total
         detail_resp = self.client.get(f'/api/orders/{order_id}')
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertEqual(Decimal(detail_resp.data['total']), Decimal('48.00'))
+        self.assertEqual(Decimal(detail_resp.data['total']), Decimal('298.00'))
         self.assertEqual(len(detail_resp.data['items']), 1)
         self.assertEqual(detail_resp.data['items'][0]['menuitem_details']['title'], 'Grilled Sea Bass')
         self.assertEqual(detail_resp.data['items'][0]['quantity'], 2)
@@ -1620,10 +1627,105 @@ class UnavailableMenuItemOrderingTests(APITestCase):
 
         valid_checkout = self.client.post('/api/orders', {}, format='json')
         self.assertEqual(valid_checkout.status_code, 201)
-        self.assertEqual(Decimal(valid_checkout.data['total']), Decimal('22.00'))
+        self.assertEqual(Decimal(valid_checkout.data['delivery_fee']), Decimal('250.00'))
+        self.assertEqual(Decimal(valid_checkout.data['total']), Decimal('272.00'))
         self.assertEqual(len(valid_checkout.data['items']), 1)
         self.assertEqual(
             valid_checkout.data['items'][0]['menuitem'],
             self.second_available_dish.id,
         )
         self.assertEqual(Cart.objects.filter(user=self.customer).count(), 0)
+
+
+class CheckoutTotalAndDeliveryFeeTests(APITestCase):
+    """Verifies Final Total = Subtotal + Delivery Fee (Rs. 250) with zero tax and anti-spoofing."""
+
+    def setUp(self):
+        self.customer = User.objects.create_user(
+            username='checkout_total_cust',
+            email='checkout_total_cust@example.com',
+            password='StrongPassword!2026',
+        )
+        self.category = Category.objects.create(slug='rice-test', title='Rice Test')
+        self.item_650 = MenuItem.objects.create(
+            title='Vegetable Rice & Curry',
+            slug='veg-rice-test',
+            price=Decimal('650.00'),
+            available=True,
+            category=self.category,
+        )
+        self.item_900 = MenuItem.objects.create(
+            title='Fish Rice & Curry',
+            slug='fish-rice-test',
+            price=Decimal('900.00'),
+            available=True,
+            category=self.category,
+        )
+
+    def _login(self):
+        resp = self.client.post(
+            '/api/token/login/',
+            {'username': 'checkout_total_cust', 'password': 'StrongPassword!2026'},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {resp.data['auth_token']}")
+
+    def test_case_a_subtotal_1300_plus_delivery_250_equals_1550_and_blocks_total_spoofing(self):
+        self._login()
+        self.assertEqual(
+            self.client.post(
+                '/api/cart/menu-items',
+                {'menuitem': self.item_650.id, 'quantity': 2},
+                format='json',
+            ).status_code,
+            201,
+        )
+
+        # Client attempts to spoof total/delivery_fee/tax; backend must ignore and compute authoritatively
+        resp = self.client.post(
+            '/api/orders',
+            {
+                'total': '1.00',
+                'delivery_fee': '0.00',
+                'tax': '999.00',
+                'delivery_full_name': 'Test Customer',
+                'delivery_phone': '+94 77 123 4567',
+                'delivery_address_line_1': '12 Galle Road',
+                'delivery_city': 'Colombo',
+                'delivery_postal_code': '00300',
+            },
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(Decimal(resp.data['delivery_fee']), Decimal('250.00'))
+        self.assertEqual(Decimal(resp.data['total']), Decimal('1550.00'))
+        self.assertNotIn('tax', resp.data)
+        self.assertNotIn('estimated_tax', resp.data)
+
+        saved = Order.objects.get(id=resp.data['id'])
+        self.assertEqual(saved.delivery_fee, Decimal('250.00'))
+        self.assertEqual(saved.total, Decimal('1550.00'))
+
+    def test_case_b_subtotal_900_plus_delivery_250_equals_1150(self):
+        self._login()
+        self.assertEqual(
+            self.client.post(
+                '/api/cart/menu-items',
+                {'menuitem': self.item_900.id, 'quantity': 1},
+                format='json',
+            ).status_code,
+            201,
+        )
+
+        resp = self.client.post('/api/orders', {}, format='json')
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(Decimal(resp.data['delivery_fee']), Decimal('250.00'))
+        self.assertEqual(Decimal(resp.data['total']), Decimal('1150.00'))
+
+    def test_case_c_empty_cart_rejected(self):
+        self._login()
+        orders_before = Order.objects.count()
+        resp = self.client.post('/api/orders', {}, format='json')
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(Order.objects.count(), orders_before)

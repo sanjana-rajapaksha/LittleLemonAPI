@@ -17,6 +17,7 @@ export const mapCartItem = (apiItem) => {
     price: unitPrice,
     lineTotal: Number(apiItem?.price) || unitPrice * quantity,
     quantity,
+    available: details ? details.available !== false : true,
     image: details?.image || '',
     imageAlt: details?.imageAlt || details?.title || '',
     note: '',

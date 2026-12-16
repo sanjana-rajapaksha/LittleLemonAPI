@@ -11,6 +11,7 @@ import {
 } from '../../components/ui'
 import { roundCurrency, useCart } from '../../context'
 import { getMenuItemById, mapMenuItem } from '../../services'
+import { formatLKR } from '../../utils/currency'
 
 function FoodItemDetailsContent({ dish }) {
   const { addItem } = useCart()
@@ -18,6 +19,9 @@ function FoodItemDetailsContent({ dish }) {
   const [kitchenNote, setKitchenNote] = useState('')
   const [quantity, setQuantity] = useState(1)
   const [addedSummary, setAddedSummary] = useState(null)
+  const [cartError, setCartError] = useState('')
+
+  const isUnavailable = dish.available === false
 
   const addons = useMemo(() => dish.addons || [], [dish.addons])
 
@@ -59,6 +63,11 @@ function FoodItemDetailsContent({ dish }) {
   }
 
   const handleAddToCart = async () => {
+    if (isUnavailable) {
+      setCartError('This dish is currently unavailable and cannot be added to your cart.')
+      return
+    }
+    setCartError('')
     try {
       await addItem(dish, quantity, {
         addons: selectedAddons,
@@ -69,8 +78,14 @@ function FoodItemDetailsContent({ dish }) {
         title: dish.title,
         lineTotal,
       })
-    } catch {
+    } catch (err) {
       setAddedSummary(null)
+      const message =
+        err?.response?.data?.menuitem?.[0] ||
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to add this dish to your cart right now.'
+      setCartError(message)
     }
   }
 
@@ -88,23 +103,21 @@ function FoodItemDetailsContent({ dish }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
         {/* Dish Photography */}
-        <div className="lg:col-span-6">
-          <div className="rounded-lg overflow-hidden border border-outline-variant bg-surface-container-lowest">
-            {dish.image ? (
-              <img
-                src={dish.image}
-                alt={dish.imageAlt || dish.title}
-                className="w-full h-80 sm:h-[440px] object-cover bg-surface-container"
-              />
-            ) : (
-              <div
-                className="w-full h-80 sm:h-[440px] bg-surface-container flex items-center justify-center text-on-surface-variant"
-                aria-hidden="true"
-              >
-                <Icon name="restaurant_menu" className="text-display-lg" />
-              </div>
-            )}
-          </div>
+        <div className="lg:col-span-6 flex items-start justify-center">
+          {dish.image ? (
+            <img
+              src={dish.image}
+              alt={dish.imageAlt || dish.title}
+              className="block w-full max-w-[580px] max-h-[580px] h-auto object-contain rounded-[14px]"
+            />
+          ) : (
+            <div
+              className="w-full max-w-[580px] aspect-square rounded-[14px] bg-surface-container-low flex items-center justify-center text-on-surface-variant"
+              aria-hidden="true"
+            >
+              <Icon name="restaurant_menu" className="text-display-lg" />
+            </div>
+          )}
         </div>
 
         {/* Details & Customization */}
@@ -121,6 +134,11 @@ function FoodItemDetailsContent({ dish }) {
                   {dish.dietaryTag}
                 </Badge>
               ) : null}
+              {isUnavailable ? (
+                <Badge variant="error" isStatus>
+                  Currently Unavailable
+                </Badge>
+              ) : null}
             </div>
 
             <div className="flex items-baseline justify-between gap-4 pt-1">
@@ -128,7 +146,7 @@ function FoodItemDetailsContent({ dish }) {
                 {dish.title}
               </h1>
               <span className="font-mono text-headline-md text-primary tabular-nums shrink-0">
-                ${dish.price.toFixed(2)}
+                {formatLKR(dish.price)}
               </span>
             </div>
 
@@ -138,7 +156,7 @@ function FoodItemDetailsContent({ dish }) {
           </div>
 
           {/* Quick Attributes */}
-          <div className="grid grid-cols-3 gap-4 py-4 border-y border-outline-variant">
+          <div className="grid grid-cols-2 gap-6 py-4 border-y border-outline-variant">
             <div>
               <p className="font-label text-label-md text-on-surface-variant">
                 Prep Time
@@ -155,14 +173,6 @@ function FoodItemDetailsContent({ dish }) {
                 {dish.portion || 'Standard'}
               </p>
             </div>
-            <div>
-              <p className="font-label text-label-md text-on-surface-variant">
-                Calories
-              </p>
-              <p className="font-title text-title-md text-on-surface tabular-nums">
-                {dish.calories ? `${dish.calories} kcal` : '—'}
-              </p>
-            </div>
           </div>
 
           {/* Optional Add-ons */}
@@ -177,7 +187,7 @@ function FoodItemDetailsContent({ dish }) {
                   id={`addon-${dish.id}-${addon.id}`}
                   variant="card"
                   label={addon.label}
-                  trailing={`+$${addon.price.toFixed(2)}`}
+                  trailing={`+${formatLKR(addon.price)}`}
                   checked={selectedAddonIds.includes(addon.id)}
                   onChange={() => handleToggleAddon(addon.id)}
                 />
@@ -196,11 +206,33 @@ function FoodItemDetailsContent({ dish }) {
           />
 
           {/* Quantity & Add to Cart */}
+          {isUnavailable ? (
+            <div
+              role="alert"
+              className="rounded bg-error-container border border-error/30 px-4 py-3 flex items-start gap-2.5 text-error"
+            >
+              <Icon name="block" className="text-title-md shrink-0 mt-0.5" />
+              <span className="font-body text-body-sm">
+                This dish is currently unavailable and cannot be added to your cart.
+              </span>
+            </div>
+          ) : null}
+
+          {cartError && !isUnavailable ? (
+            <div
+              role="alert"
+              className="rounded bg-error-container border border-error/30 px-4 py-3 font-body text-body-sm text-error"
+            >
+              {cartError}
+            </div>
+          ) : null}
+
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 pt-2">
             <QuantityStepper
               size="md"
               min={1}
               value={quantity}
+              disabled={isUnavailable}
               itemName={dish.title}
               onDecrement={handleDecrement}
               onIncrement={handleIncrement}
@@ -209,11 +241,16 @@ function FoodItemDetailsContent({ dish }) {
             <Button
               variant="primary"
               size="lg"
-              leftIcon="add_shopping_cart"
+              leftIcon={isUnavailable ? 'block' : 'add_shopping_cart'}
+              disabled={isUnavailable}
               onClick={handleAddToCart}
               className="flex-1"
             >
-              <span>Add to Cart · ${lineTotal.toFixed(2)}</span>
+              <span>
+                {isUnavailable
+                  ? 'Currently Unavailable'
+                  : `Add to Cart · ${formatLKR(lineTotal)}`}
+              </span>
             </Button>
           </div>
 
@@ -223,8 +260,8 @@ function FoodItemDetailsContent({ dish }) {
               className="rounded bg-success-container border border-success/30 px-4 py-3 flex flex-wrap items-center justify-between gap-3"
             >
               <span className="font-body text-body-md text-on-success-container">
-                Added {addedSummary.quantity} × {addedSummary.title} ($
-                {addedSummary.lineTotal.toFixed(2)}) to your cart.
+                Added {addedSummary.quantity} × {addedSummary.title} (
+                {formatLKR(addedSummary.lineTotal)}) to your cart.
               </span>
               <Link
                 to="/cart"

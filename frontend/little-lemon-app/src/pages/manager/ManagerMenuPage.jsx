@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Badge,
@@ -11,11 +11,7 @@ import {
   SelectField,
 } from '../../components/ui'
 import { useManager } from '../../context'
-import { MENU_CATEGORIES } from '../../data'
-
-function formatCurrency(amount) {
-  return `$${Number(amount || 0).toFixed(2)}`
-}
+import { formatLKR as formatCurrency } from '../../utils/currency'
 
 function getCategorySlug(item) {
   if (typeof item.category === 'string') {
@@ -32,44 +28,86 @@ function getCategoryTitle(item) {
 }
 
 function getStockBadgeProps(item) {
-  const label = item.stockStatus || (item.available === false ? 'Out of Stock' : 'In Stock')
+  const label = item.available === false ? 'Out of Stock' : 'In Stock'
   if (label === 'In Stock') {
     return { label, variant: 'success' }
   }
-  if (label === 'Low Stock') {
-    return { label, variant: 'warning' }
-  }
-  if (label === 'Out of Stock' || item.available === false) {
-    return { label, variant: 'error' }
-  }
-  return { label, variant: 'neutral' }
+  return { label, variant: 'error' }
 }
 
 /**
  * Manager Menu Item Management view at `/manager/menu`.
- * Displays shared ManagerContext dishes with live search, category filtering,
- * responsive table/card layouts, and navigation to Add/Edit menu routes.
+ * Connects to the Django Categories and Menu Items APIs via ManagerContext,
+ * supporting live search, dynamic category filtering, Edit, and Delete actions.
  */
 export function ManagerMenuPage() {
-  const { menuItems } = useManager()
+  const {
+    menuItems,
+    categories,
+    isMenuLoading,
+    menuError,
+    refreshMenu,
+    deleteMenuItem,
+  } = useManager()
   const location = useLocation()
   const navigate = useNavigate()
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null)
+  const [deletingId, setDeletingId] = useState(null)
+  const [localFeedback, setLocalFeedback] = useState(null)
 
-  const feedback = location.state?.feedback || null
+  useEffect(() => {
+    refreshMenu()
+  }, [refreshMenu])
+
+  const routeFeedback = location.state?.feedback || null
+  const activeFeedback = localFeedback || routeFeedback
 
   const handleDismissFeedback = () => {
-    navigate(location.pathname, { replace: true, state: null })
+    setLocalFeedback(null)
+    if (routeFeedback) {
+      navigate(location.pathname, { replace: true, state: null })
+    }
+  }
+
+  const handleDeleteConfirm = async (item) => {
+    if (deletingId) return
+    setDeletingId(item.id)
+    setLocalFeedback(null)
+    try {
+      await deleteMenuItem(item.id)
+      setConfirmDeleteId(null)
+      setLocalFeedback({
+        type: 'success',
+        message: `"${item.title}" has been deleted from the menu.`,
+      })
+    } catch (err) {
+      setConfirmDeleteId(null)
+      const message =
+        err?.response?.data?.message ||
+        err?.response?.data?.detail ||
+        `Unable to delete "${item.title}". It may be referenced by existing orders. Mark it as unavailable instead.`
+      setLocalFeedback({
+        type: 'error',
+        message,
+        actionTo: `/manager/menu/${item.id}/edit`,
+        actionLabel: 'Edit & Mark Unavailable',
+      })
+    } finally {
+      setDeletingId(null)
+    }
   }
 
   const categoryOptions = useMemo(
-    () =>
-      MENU_CATEGORIES.map((category) => ({
+    () => [
+      { value: 'all', label: 'All Categories' },
+      ...categories.map((category) => ({
         value: category.slug,
-        label: category.slug === 'all' ? 'All Categories' : category.title,
+        label: category.title,
       })),
-    []
+    ],
+    [categories]
   )
 
   const hasActiveFilters = searchQuery.trim().length > 0 || selectedCategory !== 'all'
@@ -101,6 +139,53 @@ export function ManagerMenuPage() {
       return searchableText.includes(normalizedQuery)
     })
   }, [menuItems, searchQuery, selectedCategory])
+
+  const renderRowActions = (item) => {
+    const isConfirming = confirmDeleteId === item.id
+    const isDeleting = deletingId === item.id
+
+    if (isConfirming) {
+      return (
+        <div className="inline-flex items-center justify-end gap-2">
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => handleDeleteConfirm(item)}
+            className="font-label text-label-md text-error hover:underline cursor-pointer disabled:opacity-50"
+          >
+            {isDeleting ? 'Deleting...' : 'Confirm'}
+          </button>
+          <button
+            type="button"
+            disabled={isDeleting}
+            onClick={() => setConfirmDeleteId(null)}
+            className="font-label text-label-md text-on-surface-variant hover:underline cursor-pointer disabled:opacity-50"
+          >
+            Cancel
+          </button>
+        </div>
+      )
+    }
+
+    return (
+      <div className="inline-flex items-center justify-end gap-3">
+        <Link
+          to={`/manager/menu/${item.id}/edit`}
+          className="font-label text-label-lg text-primary hover:underline"
+        >
+          Edit
+        </Link>
+        <button
+          type="button"
+          disabled={Boolean(deletingId)}
+          onClick={() => setConfirmDeleteId(item.id)}
+          className="font-label text-label-lg text-error hover:underline cursor-pointer disabled:opacity-50"
+        >
+          Delete
+        </button>
+      </div>
+    )
+  }
 
   const tableColumns = [
     {
@@ -165,14 +250,7 @@ export function ManagerMenuPage() {
       key: 'actions',
       header: 'Actions',
       align: 'right',
-      render: (item) => (
-        <Link
-          to={`/manager/menu/${item.id}/edit`}
-          className="font-label text-label-lg text-primary hover:underline"
-        >
-          Edit
-        </Link>
-      ),
+      render: (item) => renderRowActions(item),
     },
   ]
 
@@ -193,23 +271,42 @@ export function ManagerMenuPage() {
         }
       />
 
-      {feedback?.message ? (
+      {activeFeedback?.message ? (
         <div
-          role="status"
-          className="flex items-center justify-between gap-3 rounded-md border border-success/20 bg-success-container px-4 py-3 text-on-success-container"
+          role={activeFeedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-md border px-4 py-3 ${
+            activeFeedback.type === 'error'
+              ? 'border-error/30 bg-error-container text-error'
+              : 'border-success/20 bg-success-container text-on-success-container'
+          }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <Icon name="check_circle" className="text-title-md text-success shrink-0" />
-            <span className="font-body text-body-md">{feedback.message}</span>
+            <Icon
+              name={activeFeedback.type === 'error' ? 'error' : 'check_circle'}
+              className={`text-title-md shrink-0 ${
+                activeFeedback.type === 'error' ? 'text-error' : 'text-success'
+              }`}
+            />
+            <span className="font-body text-body-md">{activeFeedback.message}</span>
           </div>
-          <button
-            type="button"
-            onClick={handleDismissFeedback}
-            aria-label="Dismiss notification"
-            className="p-1 rounded hover:bg-surface-container-lowest/60 text-on-success-container transition-colors cursor-pointer shrink-0"
-          >
-            <Icon name="close" className="text-title-md" />
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            {activeFeedback.actionTo && activeFeedback.actionLabel ? (
+              <Link
+                to={activeFeedback.actionTo}
+                className="font-label text-label-md underline hover:opacity-80 whitespace-nowrap"
+              >
+                {activeFeedback.actionLabel}
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              onClick={handleDismissFeedback}
+              aria-label="Dismiss notification"
+              className="p-1 rounded hover:bg-surface-container-lowest/60 transition-colors cursor-pointer shrink-0"
+            >
+              <Icon name="close" className="text-title-md" />
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -249,20 +346,49 @@ export function ManagerMenuPage() {
       </div>
 
       {/* Results Area */}
-      {filteredItems.length === 0 ? (
+      {menuError ? (
+        <Card padding="lg" className="flex flex-col items-start gap-4">
+          <div className="space-y-1">
+            <h2 className="font-title text-title-md text-on-surface">
+              Could not load menu items
+            </h2>
+            <p className="font-body text-body-sm text-on-surface-variant">{menuError}</p>
+          </div>
+          <Button type="button" variant="secondary" size="md" onClick={refreshMenu}>
+            Retry
+          </Button>
+        </Card>
+      ) : isMenuLoading && menuItems.length === 0 ? (
+        <Card padding="lg" className="flex flex-col items-center justify-center text-center gap-2 py-12">
+          <h2 className="font-title text-title-md text-on-surface">Loading menu items…</h2>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            Fetching the latest menu catalog from Little Lemon.
+          </p>
+        </Card>
+      ) : filteredItems.length === 0 ? (
         <Card padding="lg" className="flex flex-col items-center justify-center text-center gap-3 py-12">
           <Icon name="restaurant_menu" className="text-3xl text-on-surface-variant" />
           <div className="space-y-1">
             <h2 className="font-title text-title-md text-on-surface">
-              No menu items match your filters
+              {menuItems.length === 0
+                ? 'No menu items yet'
+                : 'No menu items match your filters'}
             </h2>
             <p className="font-body text-body-sm text-on-surface-variant">
-              Try a different dish name, dietary keyword, or category filter.
+              {menuItems.length === 0
+                ? 'Add your first dish to publish it to the Little Lemon menu.'
+                : 'Try a different dish name, dietary keyword, or category filter.'}
             </p>
           </div>
-          <Button type="button" variant="outline" size="md" onClick={handleResetFilters}>
-            Reset Filters
-          </Button>
+          {hasActiveFilters ? (
+            <Button type="button" variant="outline" size="md" onClick={handleResetFilters}>
+              Reset Filters
+            </Button>
+          ) : (
+            <Button to="/manager/menu/new" variant="primary" size="md">
+              Add Menu Item
+            </Button>
+          )}
         </Card>
       ) : (
         <>
@@ -318,12 +444,7 @@ export function ManagerMenuPage() {
                       </Badge>
                     </div>
 
-                    <Link
-                      to={`/manager/menu/${item.id}/edit`}
-                      className="font-label text-label-lg text-primary hover:underline px-1 py-0.5 shrink-0"
-                    >
-                      Edit
-                    </Link>
+                    {renderRowActions(item)}
                   </div>
                 </Card>
               )

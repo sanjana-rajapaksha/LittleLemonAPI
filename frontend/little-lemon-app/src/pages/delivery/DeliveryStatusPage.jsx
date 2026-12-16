@@ -1,112 +1,107 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   Badge,
   Button,
   Card,
   Icon,
-  InputField,
   PageHeader,
   RadioStepCard,
 } from '../../components/ui'
 import { useDelivery } from '../../context'
+import { formatLKR as formatCurrency } from '../../utils/currency'
 
-const MILESTONE_ORDER = ['picked_up', 'out_for_delivery', 'delivered']
+function DeliveryStatusForm({ order, onMarkDelivered }) {
+  const isDelivered = Boolean(order.rawStatus)
+  const [selectedStatus, setSelectedStatus] = useState(
+    isDelivered ? 'delivered' : 'out_for_delivery'
+  )
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [feedback, setFeedback] = useState(null)
+  const submittingRef = useRef(false)
 
-const DEFAULT_MILESTONES = [
-  {
-    value: 'picked_up',
-    title: 'Picked Up from Kitchen',
-    description: 'Order verified and sealed',
-  },
-  {
-    value: 'out_for_delivery',
-    title: 'Out for Delivery',
-    description: 'En route to customer address',
-  },
-  {
-    value: 'delivered',
-    title: 'Delivered',
-    description: 'Handed to customer or concierge',
-  },
-]
+  const canSubmit = !isDelivered && selectedStatus === 'delivered' && !isSubmitting
 
-function getCurrentMilestoneIndex(order) {
-  if (!order) return -1
-  if (order.status === 'Delivered') return 2
-  if (order.status === 'Out for Delivery') return 1
-  if (order.status === 'Picked Up') return 0
-  return -1
-}
-
-function getMilestoneLabel(value) {
-  return DEFAULT_MILESTONES.find((step) => step.value === value)?.title || value
-}
-
-function DeliveryStatusForm({ order, onUpdateStatus }) {
-  const currentIndex = getCurrentMilestoneIndex(order)
-  const isAlreadyDelivered = currentIndex === 2
-  const initialMilestone = currentIndex >= 0 ? MILESTONE_ORDER[currentIndex] : ''
-
-  const [selectedMilestone, setSelectedMilestone] = useState(initialMilestone)
-  const [handoffNote, setHandoffNote] = useState(order.handoffNote || '')
-  const [feedbackMessage, setFeedbackMessage] = useState('')
-
-  const selectedIndex = MILESTONE_ORDER.indexOf(selectedMilestone)
-  const canSubmit = !isAlreadyDelivered && selectedIndex > currentIndex
-
-  const handleSelectMilestone = (milestoneValue) => {
-    const nextIndex = MILESTONE_ORDER.indexOf(milestoneValue)
-    if (isAlreadyDelivered || nextIndex < currentIndex) {
-      return
-    }
-    setSelectedMilestone(milestoneValue)
-  }
-
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
-    if (!canSubmit) {
+    if (!canSubmit || submittingRef.current) {
       return
     }
 
-    onUpdateStatus(order.id, selectedMilestone, handoffNote)
-    setFeedbackMessage(`Updated ${order.orderCode} status to ${getMilestoneLabel(selectedMilestone)}.`)
+    setIsSubmitting(true)
+    submittingRef.current = true
+    setFeedback(null)
+
+    try {
+      await onMarkDelivered(order.id)
+      setSelectedStatus('delivered')
+      setFeedback({
+        type: 'success',
+        message: `Order ${order.orderCode} has been marked as Delivered.`,
+      })
+    } catch (err) {
+      const responseData = err?.response?.data
+      const message =
+        responseData?.detail ||
+        responseData?.message ||
+        responseData?.status?.[0] ||
+        `Unable to update status for ${order.orderCode}. Please try again.`
+      setFeedback({
+        type: 'error',
+        message,
+      })
+    } finally {
+      setIsSubmitting(false)
+      submittingRef.current = false
+    }
   }
 
   return (
     <div className="space-y-8">
       <PageHeader
+        backLink={{ label: 'Back to Assigned Orders', to: '/delivery/orders' }}
         title="Delivery Status Management"
         subtitle={
           <span>
-            Update live fulfillment milestones for order{' '}
+            Confirm delivery completion for order{' '}
             <span className="font-mono text-on-surface">{order.orderCode}</span>.
           </span>
         }
       />
 
-      {feedbackMessage ? (
+      {feedback?.message ? (
         <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-success/20 bg-success-container px-4 py-3 text-on-success-container"
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-3 ${
+            feedback.type === 'error'
+              ? 'border-error/30 bg-error-container text-error'
+              : 'border-success/20 bg-success-container text-on-success-container'
+          }`}
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <Icon name="check_circle" className="text-title-md text-success shrink-0" />
-            <span className="font-body text-body-md">{feedbackMessage}</span>
+            <Icon
+              name={feedback.type === 'error' ? 'error' : 'check_circle'}
+              className={`text-title-md shrink-0 ${
+                feedback.type === 'error' ? 'text-error' : 'text-success'
+              }`}
+            />
+            <span className="font-body text-body-md">{feedback.message}</span>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            <Link
-              to={`/delivery/orders/${order.id}`}
-              className="font-label text-label-md text-on-success-container underline hover:opacity-80"
-            >
-              View Order Details
-            </Link>
+            {feedback.type === 'success' ? (
+              <Link
+                to={`/delivery/orders/${order.id}`}
+                className="font-label text-label-md text-on-success-container underline hover:opacity-80"
+              >
+                View Order Details
+              </Link>
+            ) : null}
             <button
               type="button"
-              onClick={() => setFeedbackMessage('')}
+              onClick={() => setFeedback(null)}
               aria-label="Dismiss notification"
-              className="p-1 rounded hover:bg-surface-container-lowest/60 text-on-success-container transition-colors cursor-pointer"
+              className="p-1 rounded hover:bg-surface-container-lowest/60 transition-colors cursor-pointer"
             >
               <Icon name="close" className="text-title-md" />
             </button>
@@ -118,74 +113,95 @@ function DeliveryStatusForm({ order, onUpdateStatus }) {
         {/* Order Summary Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-4">
           <div className="min-w-0">
-            <h2 className="font-title text-title-lg text-on-surface">{order.customerName}</h2>
-            <p className="font-body text-body-md text-on-surface-variant">{order.street}</p>
+            <h2 className="font-title text-title-lg text-on-surface">
+              {order.deliveryAddress?.recipient || order.customerName}
+            </h2>
+            <p className="font-body text-body-md text-on-surface-variant">
+              {order.address || 'No delivery address recorded'}
+            </p>
+            <p className="font-mono text-mono-sm text-on-surface-variant mt-1">
+              {order.date} · {formatCurrency(order.total)}
+            </p>
           </div>
           <Badge variant={order.statusVariant || 'info'} size="md" dot={false} isStatus>
             {order.status}
           </Badge>
         </div>
 
-        {isAlreadyDelivered ? (
-          <div className="rounded bg-surface-container-low border border-outline-variant px-4 py-3 flex items-center gap-2.5 text-on-surface-variant">
+        {order.deliveryAddress?.note ? (
+          <div className="rounded bg-surface-container-low border border-outline-variant px-4 py-3">
+            <p className="font-label text-label-md text-on-surface-variant">
+              Customer Delivery Instructions
+            </p>
+            <p className="font-body text-body-sm text-on-surface mt-0.5">
+              {order.deliveryAddress.note}
+            </p>
+          </div>
+        ) : null}
+
+        {isDelivered ? (
+          <div className="rounded bg-success-container border border-success/20 px-4 py-3 flex items-center gap-2.5 text-on-success-container">
             <Icon name="check_circle" className="text-title-md text-success shrink-0" />
             <span className="font-body text-body-sm">
-              This order has already been delivered. Earlier milestones are locked.
+              This order has been marked as Delivered and can no longer be changed back to active.
             </span>
           </div>
         ) : null}
 
-        {/* Status Radio Steps */}
+        {/* Backend-Supported Status Steps */}
         <fieldset className="flex flex-col gap-3">
           <legend className="font-label text-label-lg text-on-surface mb-2">
-            Select current delivery milestone
+            Delivery Status
           </legend>
 
-          {DEFAULT_MILESTONES.map((step, stepIndex) => {
-            const orderMilestone = order.milestones?.find((item) => item.value === step.value)
-            const isEarlier = stepIndex < currentIndex
-            const isDisabled = isAlreadyDelivered ? stepIndex < 2 : isEarlier
-            const isChecked = selectedMilestone === step.value
-            const isCompleted = Boolean(orderMilestone?.completed) || isEarlier
+          <RadioStepCard
+            id={`status-${order.id}-active`}
+            name="delivery-status"
+            value="out_for_delivery"
+            checked={!isDelivered && selectedStatus === 'out_for_delivery'}
+            completed={isDelivered}
+            disabled={isDelivered || isSubmitting}
+            title="Out for Delivery"
+            description="Assigned to your account and currently active"
+            meta={isDelivered ? 'Completed' : 'Current'}
+            metaTone={isDelivered ? 'muted' : 'primary'}
+            onChange={() => {
+              if (!isDelivered) {
+                setSelectedStatus('out_for_delivery')
+              }
+            }}
+            className={isDelivered ? 'opacity-60 cursor-not-allowed' : ''}
+          />
 
-            return (
-              <RadioStepCard
-                key={step.value}
-                id={`milestone-${order.id}-${step.value}`}
-                name="delivery-status"
-                value={step.value}
-                checked={isChecked}
-                completed={isCompleted}
-                disabled={isDisabled}
-                title={step.title}
-                description={step.description}
-                meta={orderMilestone?.meta}
-                metaTone={orderMilestone?.metaTone}
-                onChange={() => handleSelectMilestone(step.value)}
-                className={isDisabled ? 'opacity-60 cursor-not-allowed' : ''}
-              />
-            )
-          })}
+          <RadioStepCard
+            id={`status-${order.id}-delivered`}
+            name="delivery-status"
+            value="delivered"
+            checked={isDelivered || selectedStatus === 'delivered'}
+            completed={isDelivered}
+            disabled={isDelivered || isSubmitting}
+            title="Delivered"
+            description="Order handed off to the customer and completed"
+            meta={isDelivered ? 'Completed' : 'Select to complete'}
+            metaTone={isDelivered ? 'primary' : 'muted'}
+            onChange={() => {
+              if (!isDelivered) {
+                setSelectedStatus('delivered')
+              }
+            }}
+          />
         </fieldset>
-
-        {/* Optional Handoff Note */}
-        <InputField
-          id="delivery-handoff-note"
-          label="Handoff note (optional)"
-          placeholder="Left with front desk concierge..."
-          value={handoffNote}
-          onChange={(event) => setHandoffNote(event.target.value)}
-          disabled={isAlreadyDelivered}
-        />
 
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
           <Button to="/delivery/orders" variant="outline" size="md">
-            Cancel
+            Back to Orders
           </Button>
-          <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
-            Update Status
-          </Button>
+          {!isDelivered ? (
+            <Button type="submit" variant="primary" size="md" disabled={!canSubmit}>
+              {isSubmitting ? 'Marking Delivered...' : 'Mark as Delivered'}
+            </Button>
+          ) : null}
         </div>
       </Card>
     </div>
@@ -194,14 +210,96 @@ function DeliveryStatusForm({ order, onUpdateStatus }) {
 
 /**
  * Delivery Status Management page at `/delivery/status/:id`.
- * Lets couriers advance fulfillment milestones forward, add optional handoff notes,
- * and updates shared DeliveryContext immediately across all delivery screens.
+ * Loads the assigned order from DeliveryContext or GET /api/orders/:id and
+ * lets delivery crew mark an active order as delivered via PATCH /api/orders/:id.
  */
 export function DeliveryStatusPage() {
   const { id } = useParams()
-  const { getDeliveryOrderById, updateDeliveryStatus } = useDelivery()
+  const { getDeliveryOrderById, fetchDeliveryOrderById, markOrderDelivered } = useDelivery()
 
-  const order = getDeliveryOrderById(id)
+  const cachedOrder = getDeliveryOrderById(id)
+  const [fetchState, setFetchState] = useState({
+    orderId: null,
+    order: null,
+    error: '',
+    done: false,
+  })
+
+  useEffect(() => {
+    if (cachedOrder) {
+      return
+    }
+
+    let isMounted = true
+
+    const loadOrder = async () => {
+      try {
+        const orderData = await fetchDeliveryOrderById(id)
+        if (!isMounted) return
+        setFetchState({
+          orderId: String(id),
+          order: orderData,
+          error: '',
+          done: true,
+        })
+      } catch (err) {
+        if (!isMounted) return
+        setFetchState({
+          orderId: String(id),
+          order: null,
+          error:
+            err?.response?.status === 404
+              ? ''
+              : 'Unable to load delivery order right now. Please try again.',
+          done: true,
+        })
+      }
+    }
+
+    loadOrder()
+
+    return () => {
+      isMounted = false
+    }
+  }, [id, cachedOrder, fetchDeliveryOrderById])
+
+  const matchesCurrentId = fetchState.orderId === String(id)
+  const order = cachedOrder || (matchesCurrentId ? fetchState.order : null)
+  const error = matchesCurrentId ? fetchState.error : ''
+  const showLoading = !cachedOrder && (!matchesCurrentId || !fetchState.done)
+
+  const handleMarkDelivered = async (orderId) => {
+    const updated = await markOrderDelivered(orderId)
+    if (updated) {
+      setFetchState({
+        orderId: String(orderId),
+        order: updated,
+        error: '',
+        done: true,
+      })
+    }
+    return updated
+  }
+
+  if (showLoading) {
+    return (
+      <div className="space-y-8">
+        <PageHeader
+          backLink={{ label: 'Back to Assigned Orders', to: '/delivery/orders' }}
+          title="Delivery Status Management"
+        />
+
+        <Card padding="lg" className="flex flex-col items-start gap-2">
+          <h2 className="font-title text-title-md text-on-surface">
+            Loading delivery order…
+          </h2>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            Fetching details for order #{id}.
+          </p>
+        </Card>
+      </div>
+    )
+  }
 
   if (!order) {
     return (
@@ -217,9 +315,12 @@ export function DeliveryStatusPage() {
         >
           <Icon name="local_shipping" className="text-3xl text-on-surface-variant" />
           <div className="space-y-1">
-            <h2 className="font-title text-title-lg text-on-surface">Delivery order not found</h2>
+            <h2 className="font-title text-title-lg text-on-surface">
+              {error ? 'Could not load delivery order' : 'Delivery order not found'}
+            </h2>
             <p className="font-body text-body-md text-on-surface-variant">
-              No assigned delivery matching &ldquo;{id}&rdquo; was found on your route.
+              {error ||
+                `No assigned delivery matching "#${id}" was found for your account.`}
             </p>
           </div>
           <Button to="/delivery/orders" variant="primary" size="md">
@@ -234,7 +335,7 @@ export function DeliveryStatusPage() {
     <DeliveryStatusForm
       key={order.id}
       order={order}
-      onUpdateStatus={updateDeliveryStatus}
+      onMarkDelivered={handleMarkDelivered}
     />
   )
 }

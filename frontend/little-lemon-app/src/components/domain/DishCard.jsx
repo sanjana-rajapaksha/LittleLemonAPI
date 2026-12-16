@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom'
+import { formatLKR } from '../../utils/currency'
 import { Button, Icon } from '../ui'
 
 const formatPrice = (price) => {
   if (typeof price === 'number') {
-    return `$${price.toFixed(2)}`
+    return formatLKR(price)
   }
   return price
 }
@@ -41,7 +42,7 @@ export function DishCard({
     const buttonText = actionLabel || 'Add'
     return (
       <article
-        className={`rounded bg-surface-container-lowest border border-outline-variant p-4 flex justify-between gap-4 h-full ${className}`.trim()}
+        className={`rounded bg-surface-container-lowest border border-outline-variant p-4 flex justify-between gap-3.5 sm:gap-4 h-full min-h-[132px] ${className}`.trim()}
       >
         <div className="flex flex-col justify-between gap-3 flex-1 min-w-0">
           <div className="flex flex-col gap-1">
@@ -50,12 +51,12 @@ export function DishCard({
                 to={to}
                 className="font-title text-title-md text-on-surface hover:text-secondary transition-colors duration-state-change"
               >
-                <h3>{title}</h3>
+                <h3 className="line-clamp-1">{title}</h3>
               </Link>
             ) : (
-              <h3 className="font-title text-title-md text-on-surface">{title}</h3>
+              <h3 className="font-title text-title-md text-on-surface line-clamp-1">{title}</h3>
             )}
-            <p className="font-body text-body-sm text-on-surface-variant text-pretty">
+            <p className="font-body text-body-sm text-on-surface-variant text-pretty line-clamp-2">
               {description}
             </p>
           </div>
@@ -78,11 +79,11 @@ export function DishCard({
             <img
               src={image}
               alt={altText}
-              className="w-28 h-28 rounded-sm object-cover shrink-0 bg-surface-container"
+              className="w-24 h-24 sm:w-28 sm:h-28 rounded-sm object-cover shrink-0 bg-surface-container"
             />
           ) : (
             <div
-              className="w-28 h-28 rounded-sm bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0"
+              className="w-24 h-24 sm:w-28 sm:h-28 rounded-sm bg-surface-container flex items-center justify-center text-on-surface-variant shrink-0"
               aria-hidden="true"
             >
               <Icon name="restaurant_menu" className="text-headline-md" />

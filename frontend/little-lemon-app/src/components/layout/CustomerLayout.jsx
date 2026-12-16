@@ -28,13 +28,20 @@ export function CustomerLayout({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const maxWidthClass = maxWidth === '5xl' ? 'max-w-5xl' : 'max-w-7xl'
+  const maxWidthClass =
+    maxWidth === '5xl'
+      ? 'max-w-5xl'
+      : maxWidth === 'wide'
+        ? 'max-w-[1536px]'
+        : 'max-w-[1440px]'
+  const chromeWidthClass =
+    maxWidth === 'wide' ? 'max-w-[1536px]' : 'max-w-[1440px]'
   const isCartActive = activeNav === 'cart'
 
   return (
-    <div className="min-h-screen bg-surface text-on-surface font-body flex flex-col">
+    <div className="min-h-screen bg-surface text-on-surface font-body flex flex-col overflow-x-clip">
       <header className="sticky top-0 z-30 bg-surface border-b border-outline-variant">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+        <div className={`${chromeWidthClass} mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 h-20 flex items-center justify-between gap-4`}>
           <Link to="/" className="flex items-center gap-2.5 shrink-0">
             <span className="w-9 h-9 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center">
               <Icon name="eco" filled className="text-title-lg" />
@@ -158,10 +165,10 @@ export function CustomerLayout({
       </header>
 
       {fullBleedMain ? (
-        <main className={`flex-1 ${mainClassName}`.trim()}>{children}</main>
+        <main className={`flex-1 min-w-0 ${mainClassName}`.trim()}>{children}</main>
       ) : (
         <main
-          className={`flex-1 ${maxWidthClass} w-full mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-14 flex flex-col gap-8 ${mainClassName}`.trim()}
+          className={`flex-1 min-w-0 ${maxWidthClass} w-full mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-8 lg:py-12 flex flex-col gap-8 ${mainClassName}`.trim()}
         >
           {children}
         </main>
@@ -169,49 +176,57 @@ export function CustomerLayout({
 
       {footerVariant === 'full' ? (
         <footer className="bg-primary text-on-primary border-t border-primary-container">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className={`${chromeWidthClass} mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-12 flex flex-col md:flex-row md:items-start justify-between gap-8`}>
             <div className="flex flex-col gap-2">
               <span className="font-headline text-headline-md text-secondary-container">
                 Little Lemon
               </span>
-              <p className="font-body text-body-sm text-on-primary/80 max-w-xs">
-                842 W Randolph St, Chicago, IL 60607 · Modern Mediterranean Dining &amp; Delivery.
-              </p>
-            </div>
-            <div className="flex flex-col gap-2">
-              <span className="font-label text-label-lg text-on-primary">Hours</span>
-              <p className="font-body text-body-sm text-on-primary/80">
-                Tue – Sun: 11:30 AM – 10:30 PM
-              </p>
-              <p className="font-body text-body-sm text-on-primary/80">
-                Monday: Closed for prep
+              <p className="font-body text-body-sm text-on-primary/80 max-w-sm">
+                Authentic Sri Lankan cuisine, freshly prepared for online ordering and delivery.
               </p>
             </div>
             <div className="flex flex-col gap-2">
               <span className="font-label text-label-lg text-on-primary">Quick Links</span>
-              <div className="flex flex-wrap gap-4 font-body text-body-sm text-on-primary/80">
-                <Link to="/menu" className="hover:text-secondary-container">
+              <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-6 gap-y-2 font-body text-body-sm text-on-primary/80">
+                <Link to="/" className="hover:text-secondary-container transition-colors duration-state-change">
+                  Home
+                </Link>
+                <Link to="/menu" className="hover:text-secondary-container transition-colors duration-state-change">
                   Menu
                 </Link>
-                <Link to="/orders" className="hover:text-secondary-container">
+                <Link to="/orders" className="hover:text-secondary-container transition-colors duration-state-change">
                   Order History
                 </Link>
-                <Link to="/cart" className="hover:text-secondary-container">
+                <Link to="/cart" className="hover:text-secondary-container transition-colors duration-state-change">
                   Cart
                 </Link>
-              </div>
+              </nav>
             </div>
           </div>
         </footer>
       ) : footerVariant === 'compact' ? (
         <footer className="bg-primary text-on-primary border-t border-primary-container">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <span className="font-headline text-headline-md text-secondary-container">
-              Little Lemon
-            </span>
-            <p className="font-body text-body-sm text-on-primary/80">
-              842 W Randolph St, Chicago · Tue–Sun 11:30 AM – 10:30 PM
-            </p>
+          <div className={`${chromeWidthClass} mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-10 flex flex-col sm:flex-row items-center justify-between gap-4`}>
+            <div className="flex items-center gap-3">
+              <span className="font-headline text-headline-md text-secondary-container">
+                Little Lemon
+              </span>
+              <span className="text-on-primary/40" aria-hidden="true">·</span>
+              <span className="font-body text-body-sm text-on-primary/80">
+                Authentic Sri Lankan Cuisine
+              </span>
+            </div>
+            <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-5 font-body text-body-sm text-on-primary/80">
+              <Link to="/menu" className="hover:text-secondary-container transition-colors duration-state-change">
+                Menu
+              </Link>
+              <Link to="/orders" className="hover:text-secondary-container transition-colors duration-state-change">
+                Order History
+              </Link>
+              <Link to="/cart" className="hover:text-secondary-container transition-colors duration-state-change">
+                Cart
+              </Link>
+            </nav>
           </div>
         </footer>
       ) : null}

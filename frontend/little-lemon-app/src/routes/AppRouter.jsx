@@ -6,10 +6,11 @@ import {
   SidebarLayout,
 } from '../components/layout'
 import { useAuth, useCart } from '../context'
-import { AuthPage } from '../pages/auth'
+import { AUTH_PORTALS, AuthPage, getAuthPortalConfig } from '../pages/auth'
 import {
   ManagerAddMenuItemPage,
   ManagerAssignCrewPage,
+  ManagerCategoriesPage,
   ManagerDashboardPage,
   ManagerEditMenuItemPage,
   ManagerMenuPage,
@@ -39,6 +40,7 @@ import { ProtectedRoute } from './ProtectedRoute'
 const MANAGER_NAV_ITEMS = [
   { key: 'overview', label: 'Overview', icon: 'dashboard', to: '/manager' },
   { key: 'menu', label: 'Menu Items', icon: 'restaurant_menu', to: '/manager/menu' },
+  { key: 'categories', label: 'Categories', icon: 'category', to: '/manager/categories' },
   { key: 'orders', label: 'All Orders', icon: 'receipt_long', to: '/manager/orders' },
   {
     key: 'assign-crew',
@@ -57,17 +59,21 @@ const DELIVERY_NAV_ITEMS = [
     icon: 'local_shipping',
     to: '/delivery/orders',
   },
-  {
-    key: 'status',
-    label: 'Status Updates',
-    icon: 'task_alt',
-    to: '/delivery/status/LL-4821',
-  },
 ]
 
 function AuthRouteShell() {
+  const { search } = useLocation()
+  const portal = getAuthPortalConfig(search)
+
   return (
-    <AuthLayout>
+    <AuthLayout
+      title={portal.title}
+      subtitle={portal.subtitle}
+      brandIcon={portal.brandIcon}
+      badgeLabel={portal.badgeLabel}
+      badgeIcon={portal.badgeIcon}
+      tone={portal.tone}
+    >
       <Outlet />
     </AuthLayout>
   )
@@ -149,17 +155,18 @@ function ManagerRouteShell() {
 
   const handleSignOut = async () => {
     await logout()
-    navigate('/login', { replace: true })
+    navigate(AUTH_PORTALS.manager.loginPath, { replace: true })
   }
 
   let activeKey = 'overview'
   if (pathname.startsWith('/manager/menu')) activeKey = 'menu'
+  else if (pathname.startsWith('/manager/categories')) activeKey = 'categories'
   else if (pathname.startsWith('/manager/orders')) activeKey = 'orders'
   else if (pathname.startsWith('/manager/assign-crew')) activeKey = 'assign-crew'
   else if (pathname.startsWith('/manager/users')) activeKey = 'users'
 
   const maxWidth =
-    pathname === '/manager/menu/new' || pathname.endsWith('/edit') ? '4xl' : '6xl'
+    pathname === '/manager/menu/new' || pathname.endsWith('/edit') ? '5xl' : 'wide'
 
   return (
     <SidebarLayout
@@ -185,16 +192,18 @@ function DeliveryRouteShell() {
 
   const handleSignOut = async () => {
     await logout()
-    navigate('/login', { replace: true })
+    navigate(AUTH_PORTALS.delivery.loginPath, { replace: true })
   }
 
   let activeKey = 'dashboard'
-  if (pathname.startsWith('/delivery/orders')) activeKey = 'orders'
-  else if (pathname.startsWith('/delivery/status')) activeKey = 'status'
+  if (pathname.startsWith('/delivery/orders') || pathname.startsWith('/delivery/status')) {
+    activeKey = 'orders'
+  }
 
-  let maxWidth = '6xl'
-  if (pathname.startsWith('/delivery/orders/')) maxWidth = '5xl'
-  else if (pathname.startsWith('/delivery/status')) maxWidth = '4xl'
+  let maxWidth = 'wide'
+  if (pathname.startsWith('/delivery/orders/') || pathname.startsWith('/delivery/status')) {
+    maxWidth = '5xl'
+  }
 
   return (
     <SidebarLayout
@@ -235,7 +244,11 @@ export function AppRouter() {
         <Route path="/" element={<CustomerHomePage />} />
       </Route>
 
-      <Route element={<CustomerRouteShell activeNav="menu" footerVariant="full" />}>
+      <Route
+        element={
+          <CustomerRouteShell activeNav="menu" footerVariant="full" maxWidth="wide" />
+        }
+      >
         <Route path="/menu" element={<CustomerMenuPage />} />
       </Route>
 
@@ -294,6 +307,7 @@ export function AppRouter() {
         <Route element={<ManagerRouteShell />}>
           <Route path="/manager" element={<ManagerDashboardPage />} />
           <Route path="/manager/menu" element={<ManagerMenuPage />} />
+          <Route path="/manager/categories" element={<ManagerCategoriesPage />} />
           <Route path="/manager/menu/new" element={<ManagerAddMenuItemPage />} />
           <Route path="/manager/menu/:id/edit" element={<ManagerEditMenuItemPage />} />
           <Route path="/manager/orders" element={<ManagerOrdersPage />} />

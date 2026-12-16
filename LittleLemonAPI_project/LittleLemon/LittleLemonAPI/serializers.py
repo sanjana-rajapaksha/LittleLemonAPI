@@ -145,7 +145,6 @@ class MenuItemSerializer(serializers.ModelSerializer):
             'image',
             'image_alt',
             'portion',
-            'calories',
         ]
 
     def _generate_unique_slug(self, title, exclude_pk=None):
@@ -258,6 +257,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'delivery_crew_username',
             'delivery_crew_name',
             'status',
+            'delivery_fee',
             'total',
             'date',
             'delivery_full_name',
@@ -276,6 +276,7 @@ class OrderSerializer(serializers.ModelSerializer):
             'customer_name',
             'delivery_crew_username',
             'delivery_crew_name',
+            'delivery_fee',
             'total',
             'date',
             'delivery_full_name',

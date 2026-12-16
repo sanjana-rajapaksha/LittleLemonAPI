@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Badge,
@@ -10,12 +10,12 @@ import {
   PageHeader,
 } from '../../components/ui'
 import { useManager } from '../../context'
+import { formatLKR as formatCurrency } from '../../utils/currency'
 
 const STATUS_BADGE_VARIANTS = {
   Preparing: 'warning',
   'Out for Delivery': 'info',
   Delivered: 'success',
-  Cancelled: 'error',
 }
 
 const STATUS_FILTER_DEFINITIONS = [
@@ -23,12 +23,7 @@ const STATUS_FILTER_DEFINITIONS = [
   { value: 'Preparing', label: 'Preparing' },
   { value: 'Out for Delivery', label: 'Out for Delivery' },
   { value: 'Delivered', label: 'Delivered' },
-  { value: 'Cancelled', label: 'Cancelled' },
 ]
-
-function formatCurrency(amount) {
-  return `$${Number(amount || 0).toFixed(2)}`
-}
 
 function getStatusVariant(order) {
   return STATUS_BADGE_VARIANTS[order.status] || order.statusVariant || 'neutral'
@@ -39,7 +34,7 @@ function renderDeliveryCrew(order) {
     return <span className="font-body text-body-md text-on-surface">{order.crewName}</span>
   }
 
-  if (order.status === 'Delivered' || order.status === 'Cancelled') {
+  if (order.rawStatus || order.status === 'Delivered') {
     return (
       <span
         className="font-body text-body-md text-on-surface-variant"
@@ -62,19 +57,57 @@ function renderDeliveryCrew(order) {
 
 /**
  * Manager All Orders page at `/manager/orders`.
- * Displays live orders from ManagerContext with dynamic status filter pills,
- * crew assignment links, and responsive table/card views.
+ * Connects to GET /api/orders and PATCH /api/orders/<id> via ManagerContext,
+ * displaying real order details, customer info, delivery address, items,
+ * status filtering, and status updates.
  */
 export function ManagerOrdersPage() {
-  const { managerOrders } = useManager()
+  const {
+    managerOrders,
+    isOrdersLoading,
+    ordersError,
+    refreshOrders,
+    updateOrderStatus,
+  } = useManager()
   const [selectedStatus, setSelectedStatus] = useState('all')
+  const [updatingOrderId, setUpdatingOrderId] = useState(null)
+  const [feedback, setFeedback] = useState(null)
+
+  useEffect(() => {
+    refreshOrders()
+  }, [refreshOrders])
+
+  const handleToggleStatus = async (order) => {
+    if (updatingOrderId) return
+    const nextDelivered = !order.rawStatus
+    setUpdatingOrderId(order.id)
+    setFeedback(null)
+
+    try {
+      await updateOrderStatus(order.id, nextDelivered)
+      setFeedback({
+        type: 'success',
+        message: nextDelivered
+          ? `Order ${order.orderCode} marked as Delivered.`
+          : `Order ${order.orderCode} reopened as ${order.crewName ? 'Out for Delivery' : 'Preparing'}.`,
+      })
+    } catch (err) {
+      const message =
+        err?.response?.data?.detail ||
+        err?.response?.data?.message ||
+        `Unable to update status for order ${order.orderCode}. Please try again.`
+      setFeedback({
+        type: 'error',
+        message,
+      })
+    } finally {
+      setUpdatingOrderId(null)
+    }
+  }
 
   const unassignedCount = useMemo(
     () =>
-      managerOrders.filter(
-        (order) =>
-          order.status !== 'Delivered' && order.status !== 'Cancelled' && !order.crewName
-      ).length,
+      managerOrders.filter((order) => !order.rawStatus && !order.crewName).length,
     [managerOrders]
   )
 
@@ -98,28 +131,63 @@ export function ManagerOrdersPage() {
     return managerOrders.filter((order) => order.status === selectedStatus)
   }, [managerOrders, selectedStatus])
 
+  const renderStatusAction = (order) => {
+    const isUpdating = updatingOrderId === order.id
+    return (
+      <button
+        type="button"
+        disabled={Boolean(updatingOrderId)}
+        onClick={() => handleToggleStatus(order)}
+        className="font-label text-label-md text-primary hover:underline cursor-pointer disabled:opacity-50 whitespace-nowrap"
+      >
+        {isUpdating
+          ? 'Updating...'
+          : order.rawStatus
+            ? 'Mark In Progress'
+            : 'Mark Delivered'}
+      </button>
+    )
+  }
+
   const tableColumns = [
     {
       key: 'orderCode',
-      header: 'Order ID',
+      header: 'Order',
       render: (order) => (
-        <span className="font-mono text-mono-md tabular-nums text-on-surface">
-          {order.orderCode}
-        </span>
-      ),
-    },
-    {
-      key: 'time',
-      header: 'Time',
-      render: (order) => (
-        <span className="font-mono text-mono-sm text-on-surface-variant">{order.time}</span>
+        <div className="whitespace-nowrap">
+          <p className="font-mono text-mono-md tabular-nums text-on-surface">
+            {order.orderCode}
+          </p>
+          <p className="font-mono text-mono-sm text-on-surface-variant">{order.date}</p>
+        </div>
       ),
     },
     {
       key: 'customerName',
-      header: 'Customer',
+      header: 'Customer & Address',
       render: (order) => (
-        <span className="font-body text-body-md text-on-surface">{order.customerName}</span>
+        <div className="min-w-0 max-w-[260px] xl:max-w-[360px]">
+          <p className="font-body text-body-md font-medium text-on-surface truncate">
+            {order.customerName}
+          </p>
+          <p className="font-body text-body-sm text-on-surface-variant truncate">
+            {order.address || 'No delivery address recorded'}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: 'itemsSummary',
+      header: 'Items',
+      render: (order) => (
+        <div className="min-w-0 max-w-[260px] xl:max-w-[380px]">
+          <p className="font-body text-body-sm text-on-surface line-clamp-2">
+            {order.itemsSummary}
+          </p>
+          <p className="font-body text-label-sm text-on-surface-variant">
+            {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
+          </p>
+        </div>
       ),
     },
     {
@@ -141,10 +209,16 @@ export function ManagerOrdersPage() {
       header: 'Total',
       align: 'right',
       render: (order) => (
-        <span className="font-mono text-mono-md tabular-nums text-on-surface">
+        <span className="font-mono text-mono-md tabular-nums text-on-surface whitespace-nowrap">
           {formatCurrency(order.total)}
         </span>
       ),
+    },
+    {
+      key: 'action',
+      header: 'Action',
+      align: 'right',
+      render: (order) => renderStatusAction(order),
     },
   ]
 
@@ -165,6 +239,35 @@ export function ManagerOrdersPage() {
         }
       />
 
+      {feedback?.message ? (
+        <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          className={`flex items-center justify-between gap-3 rounded-md border px-4 py-3 ${
+            feedback.type === 'error'
+              ? 'border-error/30 bg-error-container text-error'
+              : 'border-success/20 bg-success-container text-on-success-container'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Icon
+              name={feedback.type === 'error' ? 'error' : 'check_circle'}
+              className={`text-title-md shrink-0 ${
+                feedback.type === 'error' ? 'text-error' : 'text-success'
+              }`}
+            />
+            <span className="font-body text-body-md">{feedback.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            aria-label="Dismiss notification"
+            className="p-1 rounded hover:bg-surface-container-lowest/60 transition-colors cursor-pointer shrink-0"
+          >
+            <Icon name="close" className="text-title-md" />
+          </button>
+        </div>
+      ) : null}
+
       <FilterPills
         ariaLabel="Filter orders by status"
         options={filterOptions}
@@ -172,14 +275,57 @@ export function ManagerOrdersPage() {
         onChange={setSelectedStatus}
       />
 
-      {filteredOrders.length === 0 ? (
+      {ordersError ? (
+        <Card padding="lg" className="flex flex-col items-start gap-4">
+          <div className="space-y-1">
+            <h2 className="font-title text-title-md text-on-surface">
+              Could not load orders
+            </h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              {ordersError}
+            </p>
+          </div>
+          <Button type="button" variant="secondary" size="md" onClick={refreshOrders}>
+            Retry
+          </Button>
+        </Card>
+      ) : isOrdersLoading && managerOrders.length === 0 ? (
+        <Card
+          padding="lg"
+          className="flex flex-col items-center justify-center text-center gap-2 py-12"
+        >
+          <h2 className="font-title text-title-md text-on-surface">
+            Loading orders…
+          </h2>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            Fetching customer orders from Little Lemon.
+          </p>
+        </Card>
+      ) : managerOrders.length === 0 ? (
         <Card
           padding="lg"
           className="flex flex-col items-center justify-center text-center gap-3 py-12"
         >
           <Icon name="receipt_long" className="text-3xl text-on-surface-variant" />
           <div className="space-y-1">
-            <h2 className="font-title text-title-md text-on-surface">No orders match this status</h2>
+            <h2 className="font-title text-title-md text-on-surface">
+              No orders placed yet
+            </h2>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Customer orders will appear here automatically as soon as they are placed.
+            </p>
+          </div>
+        </Card>
+      ) : filteredOrders.length === 0 ? (
+        <Card
+          padding="lg"
+          className="flex flex-col items-center justify-center text-center gap-3 py-12"
+        >
+          <Icon name="receipt_long" className="text-3xl text-on-surface-variant" />
+          <div className="space-y-1">
+            <h2 className="font-title text-title-md text-on-surface">
+              No orders match this status
+            </h2>
             <p className="font-body text-body-sm text-on-surface-variant">
               Switch back to All to inspect the rest of the order queue.
             </p>
@@ -210,7 +356,7 @@ export function ManagerOrdersPage() {
                       {order.orderCode}
                     </span>
                     <span className="font-mono text-mono-sm text-on-surface-variant">
-                      {order.time}
+                      {order.date}
                     </span>
                   </div>
                   <Badge variant={getStatusVariant(order)} size="md" dot={false} isStatus>
@@ -218,15 +364,30 @@ export function ManagerOrdersPage() {
                   </Badge>
                 </div>
 
-                <p className="font-title text-body-md font-semibold text-on-surface">
-                  {order.customerName}
-                </p>
+                <div className="space-y-1">
+                  <p className="font-title text-body-md font-semibold text-on-surface">
+                    {order.customerName}
+                  </p>
+                  <p className="font-body text-body-sm text-on-surface-variant">
+                    {order.address || 'No delivery address recorded'}
+                  </p>
+                  <p className="font-body text-body-sm text-on-surface">
+                    {order.itemsSummary}{' '}
+                    <span className="text-on-surface-variant">
+                      ({order.itemCount} {order.itemCount === 1 ? 'item' : 'items'})
+                    </span>
+                  </p>
+                </div>
 
                 <div className="flex items-center justify-between gap-3 border-t border-outline-variant/40 pt-3">
                   {renderDeliveryCrew(order)}
                   <span className="font-mono text-mono-md tabular-nums text-on-surface">
                     {formatCurrency(order.total)}
                   </span>
+                </div>
+
+                <div className="flex justify-end border-t border-outline-variant/30 pt-2.5">
+                  {renderStatusAction(order)}
                 </div>
               </Card>
             ))}

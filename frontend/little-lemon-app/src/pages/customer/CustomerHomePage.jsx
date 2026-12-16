@@ -1,13 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  heroRestaurantInterior,
+  heroSpicy,
+  heroSriLankanDining,
+} from '../../assets/images'
 import { DishCard } from '../../components/domain'
-import { Button, Card, SectionHeader } from '../../components/ui'
+import { Button, Card, Icon, SectionHeader } from '../../components/ui'
 import { useCart } from '../../context'
 import { EDITORIAL_CONTENT } from '../../data'
 import { getMenuItems, mapMenuItem } from '../../services'
 
+const PRIORITY_SPECIAL_SLUGS = [
+  'chicken-biryani',
+  'chicken-kottu',
+  'chicken-rice-curry',
+  'chicken-nasi-goreng',
+  'seafood-fried-rice',
+  'watalappan',
+]
+
+const STORY_DISH_SLUGS = [
+  'yellow-rice-chicken',
+  'chicken-rice-curry',
+  'chicken-biryani',
+]
+
 /**
- * Customer landing page featuring the editorial hero, Kitchen & Philosophy notes,
- * This Week's Specials grid, and Our Story section.
+ * Customer landing page featuring the Sri Lankan editorial hero showcase,
+ * This Week's Specials loaded dynamically from Django, and Our Story section.
  */
 export function CustomerHomePage() {
   const { addItem } = useCart()
@@ -20,7 +40,7 @@ export function CustomerHomePage() {
   useEffect(() => {
     let isMounted = true
 
-    const fetchFeaturedDishes = async () => {
+    const fetchMenuCatalog = async () => {
       setIsLoading(true)
       setError(null)
       try {
@@ -38,17 +58,50 @@ export function CustomerHomePage() {
       }
     }
 
-    fetchFeaturedDishes()
+    fetchMenuCatalog()
     return () => {
       isMounted = false
     }
   }, [])
 
+  const availableItems = useMemo(
+    () => menuItems.filter((item) => item.available),
+    [menuItems]
+  )
+
+  const itemsBySlug = useMemo(() => {
+    const map = new Map()
+    for (const item of availableItems) {
+      if (item.slug) {
+        map.set(item.slug, item)
+      }
+    }
+    return map
+  }, [availableItems])
+
   const featuredDishes = useMemo(() => {
-    const availableItems = menuItems.filter((item) => item.available)
-    const featured = availableItems.filter((item) => item.featured)
-    return (featured.length > 0 ? featured : availableItems).slice(0, 3)
-  }, [menuItems])
+    const prioritized = PRIORITY_SPECIAL_SLUGS.map((slug) =>
+      itemsBySlug.get(slug)
+    ).filter(Boolean)
+
+    if (prioritized.length >= 6) {
+      return prioritized.slice(0, 6)
+    }
+
+    const pickedIds = new Set(prioritized.map((item) => item.id))
+    const fallback = availableItems.filter((item) => !pickedIds.has(item.id))
+    return [...prioritized, ...fallback].slice(0, 6)
+  }, [availableItems, itemsBySlug])
+
+  const storyDish = useMemo(() => {
+    for (const slug of STORY_DISH_SLUGS) {
+      const match = itemsBySlug.get(slug)
+      if (match?.image) {
+        return match
+      }
+    }
+    return availableItems.find((item) => item.image) || null
+  }, [availableItems, itemsBySlug])
 
   useEffect(() => {
     return () => {
@@ -77,41 +130,25 @@ export function CustomerHomePage() {
     <>
       {/* Editorial Hero Section */}
       <section className="bg-surface border-b border-outline-variant">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-14 lg:pb-20 flex flex-col gap-10 lg:gap-12">
-          {/* Editorial Metadata Hairline Bar */}
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-outline-variant font-label text-label-md text-on-surface-variant uppercase tracking-widest">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 pt-6 pb-14 lg:pb-20 flex flex-col gap-10 lg:gap-12">
+          {/* Restaurant Identity Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 pb-4 border-b border-outline-variant font-label text-label-md text-on-surface-variant uppercase tracking-widest">
             <span>{EDITORIAL_CONTENT.kitchenTag}</span>
             <span>{EDITORIAL_CONTENT.locationTag}</span>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
-            <div className="lg:col-span-5 flex flex-col gap-8">
+            <div className="lg:col-span-5 flex flex-col gap-6">
               <h1 className="font-headline text-display-lg-mobile lg:text-display-lg text-primary text-balance leading-tight">
-                Mediterranean craft,{' '}
-                <span className="italic text-secondary">plated.</span>
+                Authentic Sri Lankan flavours,{' '}
+                <span className="italic text-secondary">made with love.</span>
               </h1>
 
-              {/* Kitchen & Philosophy Notes */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2">
-                <div className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface uppercase tracking-widest">
-                    — Kitchen
-                  </span>
-                  <p className="font-body text-body-sm text-on-surface-variant text-pretty">
-                    Seasonal coastal dishes prepared fresh daily with cold-pressed olive
-                    oil and Meyer lemon.
-                  </p>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <span className="font-label text-label-md text-on-surface uppercase tracking-widest">
-                    — Philosophy
-                  </span>
-                  <p className="font-body text-body-sm text-on-surface-variant text-pretty">
-                    Wood-fired flatbreads, Aegean seafood, and family recipes served warm
-                    to your door.
-                  </p>
-                </div>
-              </div>
+              <p className="font-body text-body-lg text-on-surface-variant text-pretty max-w-xl">
+                Discover the rich flavours of Sri Lanka, from aromatic biryani and spicy
+                kottu to traditional rice and curry. Freshly prepared and served with
+                warmth.
+              </p>
 
               <div className="flex flex-wrap items-center gap-4 pt-2">
                 <Button
@@ -120,33 +157,43 @@ export function CustomerHomePage() {
                   size="lg"
                   rightIcon="arrow_forward"
                 >
-                  <span>Explore the Menu</span>
+                  <span>Explore Our Menu</span>
                 </Button>
                 <Button to="/orders" variant="secondary" size="lg">
-                  <span>Track Order</span>
+                  <span>Track Your Order</span>
                 </Button>
               </div>
             </div>
 
-            <div className="lg:col-span-7 relative">
-              <div className="rounded-sm overflow-hidden border border-outline-variant bg-surface-container-lowest p-2">
-                <img
-                  src={EDITORIAL_CONTENT.heroImage}
-                  alt={EDITORIAL_CONTENT.heroImageAlt}
-                  className="w-full h-80 sm:h-[460px] object-cover"
-                />
-              </div>
+            {/* Three-image Sri Lankan Restaurant Hero Composition */}
+            <div className="lg:col-span-7">
+              <div className="grid grid-cols-12 gap-3 sm:gap-4 items-stretch">
+                <div className="col-span-12 sm:col-span-8">
+                  <div className="rounded-[14px] overflow-hidden bg-surface-container-low">
+                    <img
+                      src={heroSriLankanDining}
+                      alt="Traditional Sri Lankan dining spread served on banana leaf with curries, sambol, and rice"
+                      className="block w-full aspect-square object-cover object-center"
+                    />
+                  </div>
+                </div>
 
-              {/* Overlapping Inset Frame */}
-              <div className="hidden sm:block absolute -bottom-6 -right-3 w-48 rounded-sm border border-outline-variant bg-surface-container-lowest p-2">
-                <img
-                  src={EDITORIAL_CONTENT.heroInsetImage}
-                  alt={EDITORIAL_CONTENT.heroInsetImageAlt}
-                  className="w-full h-32 object-cover"
-                />
-                <p className="pt-2 pb-0.5 font-label text-label-sm text-on-surface-variant uppercase tracking-widest">
-                  Seasonal Menu
-                </p>
+                <div className="col-span-12 sm:col-span-4 grid grid-cols-2 sm:grid-cols-1 gap-3 sm:gap-4">
+                  <div className="rounded-[14px] overflow-hidden bg-surface-container-low">
+                    <img
+                      src={heroSpicy}
+                      alt="Traditional Sri Lankan spices and fresh ingredients including Ceylon cinnamon, cardamom, chilies, turmeric, and curry leaves"
+                      className="block w-full aspect-square object-cover object-[50%_72%]"
+                    />
+                  </div>
+                  <div className="rounded-[14px] overflow-hidden bg-surface-container-low">
+                    <img
+                      src={heroRestaurantInterior}
+                      alt="Modern warm Little Lemon Sri Lankan restaurant dining room interior"
+                      className="block w-full aspect-square object-cover object-center"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -154,11 +201,11 @@ export function CustomerHomePage() {
       </section>
 
       {/* This Week's Specials */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20">
+      <section className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-14 lg:py-20">
         <SectionHeader
           size="lg"
           title="This Week's Specials"
-          subtitle="Prepared fresh to order from our seasonal market harvest."
+          subtitle="Signature Sri Lankan favourites prepared fresh to order."
           className="mb-10"
           action={
             <Button to="/menu" variant="secondary" size="md" className="px-5 py-2.5">
@@ -173,7 +220,7 @@ export function CustomerHomePage() {
               Loading specials…
             </h3>
             <p className="font-body text-body-md text-on-surface-variant">
-              Fetching this week&apos;s featured Mediterranean dishes.
+              Fetching this week&apos;s featured Sri Lankan dishes.
             </p>
           </Card>
         ) : error ? (
@@ -208,7 +255,7 @@ export function CustomerHomePage() {
                   variant="featured"
                   title={dish.title}
                   price={dish.price}
-                  description={dish.description || dish.shortDescription}
+                  description={dish.shortDescription || dish.description}
                   image={dish.image}
                   imageAlt={dish.imageAlt}
                   meta={metaParts.join(' · ')}
@@ -226,38 +273,46 @@ export function CustomerHomePage() {
 
       {/* Our Story Section */}
       <section className="bg-surface-container-low border-t border-outline-variant">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
-          <div className="lg:col-span-5">
-            <div className="rounded-lg overflow-hidden border border-outline-variant bg-surface-container-lowest">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 xl:px-10 py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+          <div className="lg:col-span-5 flex justify-center">
+            {storyDish?.image ? (
               <img
-                src={EDITORIAL_CONTENT.storyImage}
-                alt={EDITORIAL_CONTENT.storyImageAlt}
-                className="w-full h-80 object-cover"
+                src={storyDish.image}
+                alt={storyDish.imageAlt || storyDish.title}
+                className="block w-full max-w-[440px] aspect-square object-contain rounded-[14px]"
               />
-            </div>
+            ) : (
+              <div
+                className="w-full max-w-[440px] aspect-square rounded-[14px] bg-surface-container flex items-center justify-center text-on-surface-variant"
+                aria-hidden="true"
+              >
+                <Icon name="restaurant_menu" className="text-display-lg" />
+              </div>
+            )}
           </div>
 
-          <div className="lg:col-span-7 flex flex-col gap-4">
-            <span className="font-label text-label-md text-primary uppercase tracking-widest">
+          <div className="lg:col-span-7 flex flex-col gap-5">
+            <span className="font-label text-label-md text-secondary uppercase tracking-widest">
               Our Story
             </span>
             <h2 className="font-headline text-display-md-mobile lg:text-display-md text-on-surface text-balance">
-              From Aegean Coasts to Chicago
+              A Taste of Sri Lanka, Made Fresh Every Day.
             </h2>
             <p className="font-body text-body-lg text-on-surface-variant max-w-prose text-pretty">
-              Founded by brothers Mario and Adrian, Little Lemon brings the unhurried
-              warmth of a Mediterranean courtyard to your table—whether you dine in our
-              West Loop room or order straight to your door.
+              At Little Lemon, we celebrate the vibrant food culture of Sri Lanka. From
+              fragrant biryani and flavourful kottu to traditional rice and curry, every
+              dish is prepared with care, bringing familiar tastes and warm hospitality
+              to your table.
             </p>
 
-            <div className="grid grid-cols-3 gap-6 pt-4 border-t border-outline-variant max-w-lg">
-              {EDITORIAL_CONTENT.storyStats.map((stat) => (
-                <div key={stat.key}>
-                  <p className="font-headline text-headline-lg text-primary tabular-nums">
-                    {stat.value}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 pt-5 border-t border-outline-variant">
+              {EDITORIAL_CONTENT.storyHighlights.map((highlight) => (
+                <div key={highlight.key} className="flex flex-col gap-1">
+                  <p className="font-title text-title-md text-primary">
+                    {highlight.title}
                   </p>
                   <p className="font-body text-body-sm text-on-surface-variant">
-                    {stat.label}
+                    {highlight.description}
                   </p>
                 </div>
               ))}

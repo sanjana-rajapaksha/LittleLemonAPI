@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { OrderProgressStepper } from '../../components/domain'
 import { Badge, Button, Card, Icon, PageHeader } from '../../components/ui'
 import { roundCurrency, useCart, useOrders } from '../../context'
+import { formatLKR } from '../../utils/currency'
 
 /**
  * Customer Order Details page displaying real Django order status,
@@ -226,11 +227,11 @@ export function OrderDetailsPage() {
                       {item.quantity}x {item.title}
                     </p>
                     <p className="font-mono text-mono-sm text-on-surface-variant tabular-nums">
-                      ${Number(item.unitPrice).toFixed(2)} each
+                      {formatLKR(item.unitPrice)} each
                     </p>
                   </div>
                   <span className="font-mono text-mono-md text-on-surface tabular-nums shrink-0">
-                    ${lineTotal.toFixed(2)}
+                    {formatLKR(lineTotal)}
                   </span>
                 </li>
               )
@@ -241,13 +242,21 @@ export function OrderDetailsPage() {
             <div className="flex justify-between text-on-surface-variant">
               <span>Items Subtotal</span>
               <span className="font-mono tabular-nums">
-                ${Number(order.subtotal).toFixed(2)}
+                {formatLKR(order.subtotal)}
               </span>
             </div>
+            {order.deliveryFee > 0 ? (
+              <div className="flex justify-between text-on-surface-variant">
+                <span>Delivery Fee</span>
+                <span className="font-mono tabular-nums">
+                  {formatLKR(order.deliveryFee)}
+                </span>
+              </div>
+            ) : null}
             <div className="flex justify-between font-title text-title-lg text-on-surface pt-2 border-t border-outline-variant">
               <span>Total</span>
               <span className="font-mono text-primary tabular-nums">
-                ${Number(order.total).toFixed(2)}
+                {formatLKR(order.total)}
               </span>
             </div>
           </div>

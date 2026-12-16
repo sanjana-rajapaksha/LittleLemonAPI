@@ -22,6 +22,25 @@ import {
 } from './cartReducer'
 import { useAuth } from './useAuth'
 
+function extractCartErrorMessage(err, fallback) {
+  const data = err?.response?.data
+  if (data && typeof data === 'object') {
+    if (Array.isArray(data.menuitem) && data.menuitem[0]) {
+      return data.menuitem[0]
+    }
+    if (Array.isArray(data.quantity) && data.quantity[0]) {
+      return data.quantity[0]
+    }
+    if (typeof data.message === 'string' && data.message) {
+      return data.message
+    }
+    if (typeof data.detail === 'string' && data.detail) {
+      return data.detail
+    }
+  }
+  return err?.message || fallback
+}
+
 /**
  * Provides shopping cart items, mutation helpers, and derived pricing totals.
  * Synchronizes directly with the Django Cart API when authenticated and keeps
@@ -78,11 +97,25 @@ export function CartProvider({ children, initialItems }) {
           if (guestItemsRef.current.length > 0) {
             const pendingGuestItems = [...guestItemsRef.current]
             guestItemsRef.current = []
+            const skippedUnavailable = []
             for (const guestItem of pendingGuestItems) {
               const menuItemId = guestItem.menuItemId ?? guestItem.id
               if (menuItemId) {
-                await addCartItem(menuItemId, guestItem.quantity)
+                try {
+                  await addCartItem(menuItemId, guestItem.quantity)
+                } catch (syncErr) {
+                  if (syncErr?.response?.status === 400) {
+                    skippedUnavailable.push(guestItem.title || `Item #${menuItemId}`)
+                  } else {
+                    throw syncErr
+                  }
+                }
               }
+            }
+            if (skippedUnavailable.length > 0 && isMounted) {
+              setError(
+                `Some dishes could not be added because they are currently unavailable: ${skippedUnavailable.join(', ')}.`
+              )
             }
           }
 
@@ -122,6 +155,12 @@ export function CartProvider({ children, initialItems }) {
       const note = options.note ?? item.note ?? ''
       const addons = options.addons ?? item.addons ?? []
 
+      if (item?.available === false) {
+        const unavailableMessage = `"${item.title || 'This dish'}" is currently unavailable and cannot be added to your cart.`
+        setError(unavailableMessage)
+        throw new Error(unavailableMessage)
+      }
+
       if (isAuthenticated && menuItemId) {
         setIsSyncing(true)
         try {
@@ -138,7 +177,12 @@ export function CartProvider({ children, initialItems }) {
           return savedItem
         } catch (err) {
           console.error('Error adding item to backend cart:', err)
-          setError('Unable to add item to your cart. Please try again.')
+          setError(
+            extractCartErrorMessage(
+              err,
+              'Unable to add item to your cart. Please try again.'
+            )
+          )
           throw err
         } finally {
           setIsSyncing(false)
@@ -175,7 +219,20 @@ export function CartProvider({ children, initialItems }) {
           dispatch({ type: CART_ACTIONS.UPSERT_ITEM, payload: updated })
         } catch (err) {
           console.error('Error updating cart quantity:', err)
-          setError('Unable to update item quantity. Please try again.')
+          setError(
+            extractCartErrorMessage(
+              err,
+              'Unable to update item quantity. Please try again.'
+            )
+          )
+          if (err?.response?.status === 400) {
+            try {
+              const latestItems = await getCartItems()
+              dispatch({ type: CART_ACTIONS.SET_ITEMS, payload: latestItems })
+            } catch {
+              // Keep existing cart state if refresh also fails
+            }
+          }
         } finally {
           setIsSyncing(false)
         }
@@ -214,7 +271,20 @@ export function CartProvider({ children, initialItems }) {
           }
         } catch (err) {
           console.error('Error updating cart quantity:', err)
-          setError('Unable to update item quantity. Please try again.')
+          setError(
+            extractCartErrorMessage(
+              err,
+              'Unable to update item quantity. Please try again.'
+            )
+          )
+          if (err?.response?.status === 400) {
+            try {
+              const latestItems = await getCartItems()
+              dispatch({ type: CART_ACTIONS.SET_ITEMS, payload: latestItems })
+            } catch {
+              // Keep existing cart state if refresh also fails
+            }
+          }
         } finally {
           setIsSyncing(false)
         }

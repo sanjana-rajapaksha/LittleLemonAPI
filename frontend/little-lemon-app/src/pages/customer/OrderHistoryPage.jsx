@@ -10,6 +10,7 @@ import {
   PageHeader,
 } from '../../components/ui'
 import { useOrders } from '../../context'
+import { formatLKR } from '../../utils/currency'
 
 const FILTER_OPTIONS = [
   { value: 'all', label: 'All' },
@@ -87,7 +88,7 @@ export function OrderHistoryPage() {
         header: 'Total',
         align: 'right',
         cellClassName: 'font-mono text-mono-md text-on-surface tabular-nums whitespace-nowrap',
-        render: (order) => `$${Number(order.total).toFixed(2)}`,
+        render: (order) => formatLKR(order.total),
       },
       {
         key: 'action',
@@ -228,7 +229,7 @@ export function OrderHistoryPage() {
 
                   <div className="pt-3 border-t border-outline-variant flex items-center justify-between gap-3">
                     <span className="font-mono text-title-md text-on-surface tabular-nums">
-                      ${Number(order.total).toFixed(2)}
+                      {formatLKR(order.total)}
                     </span>
                     <Link
                       to={`/orders/${order.id}`}

@@ -1,6 +1,8 @@
+import { formatLKR } from '../../utils/currency'
+
 const formatCurrency = (amount) => {
   if (typeof amount === 'number') {
-    return `$${amount.toFixed(2)}`
+    return formatLKR(amount)
   }
   return amount
 }

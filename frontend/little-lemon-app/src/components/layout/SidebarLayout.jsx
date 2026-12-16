@@ -5,6 +5,9 @@ const MAX_WIDTH_CLASSES = {
   '4xl': 'max-w-4xl',
   '5xl': 'max-w-5xl',
   '6xl': 'max-w-6xl',
+  '7xl': 'max-w-7xl',
+  wide: 'max-w-[1600px]',
+  full: 'max-w-none',
 }
 
 /**
@@ -57,7 +60,7 @@ export function SidebarLayout({
 
   return (
     <div className="min-h-screen bg-surface text-on-surface font-body flex flex-col lg:flex-row">
-      <aside className="w-full lg:w-64 lg:min-h-screen bg-surface-container-low border-b lg:border-b-0 lg:border-r border-outline-variant p-5 lg:p-6 flex flex-col justify-between gap-6 shrink-0">
+      <aside className="w-full lg:w-64 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto bg-surface-container-low border-b lg:border-b-0 lg:border-r border-outline-variant p-4 sm:p-5 lg:p-6 flex flex-col justify-between gap-5 lg:gap-6 shrink-0">
         <div className="flex flex-col gap-6">
           <div className="flex items-center justify-between gap-4">
             <Link to={brandTo} className="flex items-center gap-2.5">
@@ -111,9 +114,11 @@ export function SidebarLayout({
       </aside>
 
       <main
-        className={`flex-1 p-6 lg:p-10 ${maxWidthClass} w-full flex flex-col gap-8 ${mainClassName}`.trim()}
+        className={`flex-1 min-w-0 w-full px-4 py-6 sm:px-6 lg:px-8 lg:py-8 xl:px-10 xl:py-10 ${mainClassName}`.trim()}
       >
-        {children}
+        <div className={`${maxWidthClass} w-full mx-auto flex flex-col gap-8`}>
+          {children}
+        </div>
       </main>
     </div>
   )

@@ -1,21 +1,22 @@
-import {
-  heroMediterraneanTable,
-  storyChefPlating,
-} from '../assets/images'
-
 export const EDITORIAL_CONTENT = {
-  locationTag: 'Chicago · West Loop',
-  kitchenTag: 'Mediterranean Kitchen & Table',
-  heroImage: heroMediterraneanTable,
-  heroImageAlt: 'Sunlit Mediterranean dining table with olive oil, mezze, and warm pita',
-  heroInsetImage: storyChefPlating,
-  heroInsetImageAlt: 'Chef plating a seasonal Mediterranean dish',
-  storyImage: storyChefPlating,
-  storyImageAlt: 'Chef plating a fresh Mediterranean dish with lemon zest',
-  storyStats: [
-    { key: 'delivery', value: '25m', label: 'Avg. delivery' },
-    { key: 'rating', value: '4.9', label: 'Guest rating' },
-    { key: 'oil', value: '100%', label: 'Cold-pressed oil' },
+  kitchenTag: 'Authentic Sri Lankan Cuisine',
+  locationTag: 'Freshly Prepared · Made with Care',
+  storyHighlights: [
+    {
+      key: 'recipes',
+      title: 'Authentic Sri Lankan Recipes',
+      description: 'Traditional spice blends and comforting home-style flavours.',
+    },
+    {
+      key: 'fresh',
+      title: 'Freshly Prepared Meals',
+      description: 'Cooked fresh to order and packed with care for every meal.',
+    },
+    {
+      key: 'variety',
+      title: 'A Variety of Local Favourites',
+      description: 'Biryanis, rice & curry, sizzling kottu, short eats, and desserts.',
+    },
   ],
 }
 
@@ -37,7 +38,6 @@ export const MENU_ITEMS = [
     price: 12.99,
     prepTime: 10,
     portion: '1 Large Bowl',
-    calories: 380,
     dietaryTag: 'Vegetarian',
     shortDescription:
       'Crisp romaine, peppers, Kalamata olives, and barrel-aged feta.',
@@ -62,7 +62,6 @@ export const MENU_ITEMS = [
     price: 9.5,
     prepTime: 12,
     portion: '4 Pieces',
-    calories: 310,
     dietaryTag: 'Vegan',
     shortDescription:
       'Grilled sourdough with marinated tomatoes, garlic, and sweet basil.',
@@ -87,7 +86,6 @@ export const MENU_ITEMS = [
     price: 16.5,
     prepTime: 15,
     portion: 'Serves 2',
-    calories: 520,
     dietaryTag: 'Vegetarian',
     shortDescription:
       'Whipped tahini hummus, baba ganoush, olives, and warm pita.',
@@ -112,7 +110,6 @@ export const MENU_ITEMS = [
     price: 26.0,
     prepTime: 20,
     portion: '1 Whole Fillet',
-    calories: 540,
     dietaryTag: 'Gluten-Free',
     shortDescription:
       'Whole-roasted sea bass with capers, Meyer lemon, and potatoes.',
@@ -137,7 +134,6 @@ export const MENU_ITEMS = [
     price: 22.5,
     prepTime: 18,
     portion: '2 Skewers',
-    calories: 610,
     dietaryTag: 'High Protein',
     shortDescription:
       'Char-grilled lamb skewers with cucumber tzatziki and warm pita.',
@@ -162,7 +158,6 @@ export const MENU_ITEMS = [
     price: 8.5,
     prepTime: 8,
     portion: '1 Generous Slice',
-    calories: 410,
     dietaryTag: 'Vegetarian',
     shortDescription:
       'Amalfi lemon zest, candied citrus peel, and whipped mascarpone.',
