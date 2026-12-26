@@ -41,5 +41,21 @@ services:
       - ./LittleLemon/media:/app/media
       - ./LittleLemon/staticfiles:/app/staticfiles
 
+  frontend:
+    build:
+      context: ../frontend/little-lemon-app
+    container_name: littlelemon-frontend
+    restart: unless-stopped
+    
+    ports:
+      - "80:80"
+    
+    depends_on:
+      - backend
+    
+    volumes:
+      - ./LittleLemon/staticfiles:/usr/share/nginx/html/static:ro
+      - ./LittleLemon/media:/usr/share/nginx/html/media:ro
+
 volumes:
   postgres_data:
