@@ -1,0 +1,45 @@
+services:
+  littlelemon_db:
+    image: postgres:16
+    container_name: littlelemon_db
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: ${DB_NAME}
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: .
+    container_name: littlelemon-backend
+    restart: unless-stopped
+
+    env_file:
+      - ${APP_ENV_FILE:-./LittleLemon/.env}
+
+    environment:
+      DB_HOST: littlelemon_db
+      DB_PORT: 5432
+
+    ports:
+      - "8001:8001"
+
+    depends_on:
+      littlelemon_db:
+        condition: service_healthy
+
+    volumes:
+      - ./LittleLemon/media:/app/media
+      - ./LittleLemon/staticfiles:/app/staticfiles
+
+volumes:
+  postgres_data:

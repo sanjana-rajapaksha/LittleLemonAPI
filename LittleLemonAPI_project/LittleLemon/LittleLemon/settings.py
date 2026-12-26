@@ -25,12 +25,25 @@ load_dotenv(BASE_DIR / '.env')
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-!ut6o0ryx@bt*$^95x^fg@lu93(ye4od9#o-4o6r@6-54^o1oc'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+
+if not SECRET_KEY:
+    raise ValueError("DJANGO_SECRET_KEY environment variable is not set")
+# SECRET_KEY = 'django-insecure-!ut6o0ryx@bt*$^95x^fg@lu93(ye4od9#o-4o6r@6-54^o1oc'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'True').lower() == 'true'
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',')
+    if host.strip()
+]
+
+# Security settings
+SECURE_CONTENT_TYPE_NOSNIFF = True
+X_FRAME_OPTIONS = 'DENY'
+SECURE_REFERRER_POLICY = 'same-origin'
 
 
 # Application definition
@@ -85,6 +98,7 @@ WSGI_APPLICATION = 'LittleLemon.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+
 DB_ENGINE = os.environ.get('DB_ENGINE', '').strip().lower()
 
 if DB_ENGINE in ('postgresql', 'postgres', 'django.db.backends.postgresql'):
@@ -98,13 +112,21 @@ if DB_ENGINE in ('postgresql', 'postgres', 'django.db.backends.postgresql'):
             'PORT': os.environ.get('DB_PORT', '5432'),
         }
     }
-else:
+
+elif DB_ENGINE in ('sqlite', 'sqlite3', 'django.db.backends.sqlite3'):
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
+
+else:
+    raise ValueError(
+        f"Unsupported or missing DB_ENGINE: '{DB_ENGINE}'. "
+        "Set DB_ENGINE to 'postgresql' or 'sqlite'."
+    )
+
 
 
 # Password validation
@@ -141,7 +163,8 @@ USE_TZ = True
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 
 # Email
@@ -176,7 +199,9 @@ DJOSER = {
 }
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
+    origin.strip()
+    for origin in os.environ.get('DJANGO_CORS_ALLOWED_ORIGINS', '').split(',')
+    if origin.strip()
 ]
 
 MEDIA_URL = '/media/'

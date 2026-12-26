@@ -11,6 +11,7 @@ django-cors-headers = "*"
 pillow = "*"
 psycopg = {extras = ["binary"], version = "*"}
 python-dotenv = "*"
+gunicorn = "*"
 
 [dev-packages]
 
